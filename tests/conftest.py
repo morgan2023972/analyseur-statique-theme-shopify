@@ -1,0 +1,46 @@
+import json
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).resolve().parent.parent
+FIXTURES = Path(__file__).resolve().parent / "fixtures"
+
+
+class Result:
+    def __init__(self, proc):
+        self.code = proc.returncode
+        self.stdout = proc.stdout
+        self.stderr = proc.stderr
+        self.out = proc.stdout + proc.stderr  # sortie combinée
+
+    def json(self):
+        return json.loads(self.stdout)
+
+
+def run_cli(path, *args):
+    """Lance le CLI en sous-processus. PYTHONPATH=src : pas besoin de pip install -e."""
+    env = dict(os.environ)
+    env["PYTHONPATH"] = str(ROOT / "src")
+    env["PYTHONUTF8"] = "1"
+    env["PYTHONIOENCODING"] = "utf-8"
+    proc = subprocess.run(
+        [sys.executable, "-m", "shopify_consent", str(path), *args],
+        capture_output=True, text=True, encoding="utf-8", env=env, cwd=str(ROOT),
+    )
+    return Result(proc)
+
+
+@pytest.fixture
+def run():
+    return run_cli
+
+
+@pytest.fixture
+def fx():
+    def _fx(name):
+        return FIXTURES / name
+    return _fx
