@@ -1,0 +1,4 @@
+Dépôt : https://github.com/Shopify/dawn
+Tag : v16.2.0
+Commit : 5b0862a30e0f4dd4663d685815b02192263d2efe
+Contenu : layout/, sections/, snippets/, templates/, config/, LICENSE.md (assets/ et locales/ exclus)

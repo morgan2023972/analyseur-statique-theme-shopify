@@ -32,8 +32,8 @@ A3 = [
     ("gtag", "gtag(", "GA4"),
     ("gtm", "GTM-", "GTM"),
     ("ttq", "ttq.", "TikTok"),
-    ("hj", "hj(", "Hotjar"),
-    ("clarity", "clarity(", "Clarity"),
+    ("hj", "static.hotjar.com", "Hotjar"),
+    ("clarity", "clarity.ms/tag", "Clarity"),
 ]
 
 
@@ -86,12 +86,16 @@ def test_B1bis_signature_avant_appel(run, fx):
     res = run(fx("b1bis_gtag_before"))
     assert res.code == 1
     assert NC in res.out
+    f = findings(run(fx("b1bis_gtag_before"), "--json"))
+    assert len(f) == 1 and f[0]["traceur"] == "GA4" and f[0]["statut"] == "non_conditionne"
 
 
 def test_B1ter_appel_dans_un_autre_bloc(run, fx):
     res = run(fx("b1ter_other_block"))
     assert res.code == 1
     assert NC in res.out
+    f = findings(run(fx("b1ter_other_block"), "--json"))
+    assert len(f) == 1 and f[0]["traceur"] == "GA4" and f[0]["statut"] == "non_conditionne"
 
 
 @pytest.mark.parametrize("name", ["b2_cmp_plain", "b2_cmp_category"])
@@ -158,7 +162,9 @@ def test_C2_pas_de_theme_liquid(run, fx):
 def test_C3_aucun_liquid(run, fx):
     res = run(fx("c3_no_liquid"))
     assert res.code == 2
-    assert ".liquid" in res.out
+    msg = "aucun fichier .liquid trouvé dans layout/, sections/, snippets/, templates/"
+    assert res.stderr.strip() == f"erreur : {msg}", res.out
+    assert run(fx("c3_no_liquid"), "--json").json()["erreur"] == msg
     assert_never_clean(res)
 
 
