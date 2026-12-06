@@ -1,0 +1,61 @@
+---
+name: ajouter-traceur
+description: Ajoute un traceur (analytics, pixel, heatmap, tag manager) à l'analyseur shopify-consent de bout en bout, sans question à l'utilisateur. À utiliser pour « ajoute le traceur X », « détecte X », « supporte X », « reconnais X comme traceur » : source officielle, signatures, tests rouges commités, implémentation, README.
+---
+
+# Ajouter un traceur
+
+Recette autonome. Ne pose AUCUNE question à l'utilisateur : toute ambiguïté se tranche par la règle la plus prudente (ne rien inventer, ne détecter que ce que la source officielle prouve) et se note dans le compte rendu. Respecte CLAUDE.md (tests commités avant l'implémentation, `tests/` jamais modifié après son commit, `--no-verify` interdit).
+
+`<Traceur>` = nom d'affichage ; `<nom>` = slug minuscule sans espace (`contentsquare`).
+
+## 0. Préparation
+- `python scripts/installer_hook.py`.
+- `git status` doit être propre ; sinon s'arrêter et le signaler (le hook refuse un arbre sale).
+- Lire `src/shopify_consent/detect.py` (`SIGNATURES`, `tracker_for_url`, `PRIVACY_CALLS`) et `tests/test_acceptance_v13.py` + `tests/fixtures/k1_inline` à `k4_src_majuscules` : ce sont les modèles.
+- Si `<Traceur>` figure déjà dans `SIGNATURES` ou dans `tracker_for_url`, S'ARRÊTER sans rien créer ni commiter : compte rendu « déjà détecté » (avec la ligne trouvée).
+
+## 1. Source officielle (obligatoire)
+- Trouver la documentation d'installation sur le domaine de l'éditeur lui-même (son site ou son centre d'aide). Les guides tiers (blogs, agences, forums, Stack Overflow, intégrateurs, annuaires) sont INTERDITS comme source.
+- Lire la page avec WebFetch. Relever : l'URL, la date affichée sur la page (« mis à jour le… » ; à défaut écrire « date non affichée », jamais la date du jour) et le snippet d'installation copié tel quel, sans reformatage.
+- Sans source officielle lisible (introuvable, derrière login, snippet absent, page illisible) : S'ARRÊTER. Ne créer aucun fichier, ne rien commiter. Rendre le compte rendu « pas de source officielle » avec la liste des URL essayées.
+
+## 2. Signatures
+Deux sources de détection dans `detect.py`, à décider séparément :
+- **Domaine de chargement** (obligatoire), pris dans le snippet officiel, casse ignorée (`ignorer_casse=True`). Prendre le nom d'hôte le plus spécifique qui apparaît dans le snippet (ex. `t.contentsquare.net`), pas un domaine racine plus large qui attraperait d'autres produits de l'éditeur.
+- Si le domaine retenu est déjà attribué à un autre traceur (présent dans `SIGNATURES` ou `tracker_for_url`, ou recouvert par une de leurs signatures), S'ARRÊTER et le signaler, sans rien créer ni commiter.
+- **Appel inline** (optionnel) : seulement s'il est distinctif (peu probable dans du code non lié au traceur) ET présent tel quel dans le snippet officiel. Casse sensible (`ignorer_casse=False`). Un nom générique (`track(`, `init(`, `push(`) n'est pas distinctif : ne pas le retenir.
+- Ambiguïté (plusieurs domaines, doute sur le caractère distinctif) : retenir uniquement ce qui est certain.
+- Expliquer chaque choix en UNE ligne dans le compte rendu.
+
+## 3. Tests : commit « tests: ajouter <Traceur> »
+Créer 4 fixtures sur le modèle de k1–k4, chacune `tests/fixtures/<nom>_N_.../layout/theme.liquid` au même gabarit (doctype, `<head>`, `{{ content_for_layout }}`). Chaque test exige EXACTEMENT 1 trouvaille, avec `traceur == "<Traceur>"` :
+1. `<nom>_1_inline` : le snippet officiel inline, tel que copié. Attendu : exactement 1 trouvaille, traceur `<Traceur>`, statut `non_conditionne`, code 1.
+2. `<nom>_2_src` : balise `<script src="…">` avec le domaine de chargement (protocole-relatif si le snippet officiel l'est). Attendu : exactement 1 trouvaille, traceur `<Traceur>`, statut `non_conditionne`, code 1.
+3. `<nom>_3_inline_consent` : `window.Shopify.customerPrivacy.analyticsProcessingAllowed();` AVANT le snippet, dans le même bloc `<script>`. Attendu : exactement 1 trouvaille, traceur `<Traceur>`, statut `conditionne`, code 0.
+4. `<nom>_4_src_majuscules` : comme 2 avec le domaine en MAJUSCULES. Attendu : exactement 1 trouvaille, traceur `<Traceur>`, statut `non_conditionne`, code 1.
+
+Écrire `tests/test_traceur_<nom>.py` sur le modèle de `test_acceptance_v13.py` (fixtures `run` et `fx` de conftest ; `--json` ; `len(trouvailles) == 1`, `traceur`, `url_ou_signature`, `statut`, code de sortie ; encodage UTF-8 et fins de ligne LF explicites si une sortie fixe est comparée). Si l'inline n'a pas de signature d'appel retenue, `url_ou_signature` attendu = le domaine.
+
+Puis :
+- `python -m pytest tests/test_traceur_<nom>.py -v` : les 4 tests doivent être ROUGES (échec d'assertion, pas erreur d'import ou de fixture manquante). Sinon S'ARRÊTER, ne pas commiter, signaler.
+- `git add tests/` puis `git commit -m "tests: ajouter <Traceur>"`. Noter le hash et la sortie rouge.
+- Dès ce commit : `tests/` est gelé. Si un test paraît faux, s'arrêter et signaler.
+
+## 4. Implémentation : commit « feat: traceur <Traceur> »
+- `src/shopify_consent/detect.py` : ajouter le tuple dans `SIGNATURES` (après le dernier traceur, ordre d'affichage) ET la branche correspondante dans `tracker_for_url()` (comparaison sur `url.lower()`). Rien d'autre.
+- `README.md` : ajouter le traceur à la liste « Traceurs nommés », à la règle des signatures inline, et sa source officielle (URL + date affichée). Toute limite connue (ex. appel inline non retenu, traceur chargé via un autre) va dans « Limites connues ».
+- Vérifier : `python -m pytest -v` entièrement vert.
+- `git add src README.md` puis `git commit -m "feat: traceur <Traceur>"`. Le hook (verifier.py) doit l'accepter.
+
+## 5. Si le hook refuse
+- Lire le message. Corriger UNIQUEMENT `src/` ou `README.md`, re-indexer, recommitter.
+- Après 2 refus : S'ARRÊTER et signaler (messages du hook inclus).
+- Ne jamais modifier un test après son commit ; ne jamais utiliser `--no-verify` ni `-n`.
+
+## 6. Compte rendu (format fixe)
+1. Source : URL, date affichée, snippet tel que copié.
+2. Signatures retenues et pourquoi (une ligne chacune), plus les ambiguïtés tranchées.
+3. Hash des deux commits (`tests: ajouter …`, `feat: traceur …`).
+4. Tests rouges après le commit `tests:` : sortie pytest non reformulée.
+5. Sortie complète de `python scripts/verifier.py <hash du commit tests: ajouter …>` (code attendu 0), non reformulée.
