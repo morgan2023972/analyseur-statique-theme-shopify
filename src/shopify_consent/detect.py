@@ -25,6 +25,7 @@ SIGNATURES = (
     ("TikTok", "ttq.", False),
     ("Hotjar", "static.hotjar.com", True),
     ("Clarity", "clarity.ms/tag", True),
+    ("Contentsquare", "t.contentsquare.net", True),
 )
 
 SHOPIFY_HOSTS = ("cdn.shopify.com", "shopify.com")
@@ -44,6 +45,8 @@ def tracker_for_url(url):
         return "Hotjar"
     if "clarity.ms" in u:
         return "Clarity"
+    if "t.contentsquare.net" in u:
+        return "Contentsquare"
     return INCONNU
 
 

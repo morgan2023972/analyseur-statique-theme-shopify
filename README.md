@@ -30,9 +30,10 @@ Statuts : `conditionne` / `non_conditionne`.
 
 1. `<script src>` vers un domaine non Shopify (hors `cdn.shopify.com`, `asset_url`, URL relatives, `shop.url`/`shop.domain`).
 2. Filtre `script_tag` appliqué à une URL littérale externe.
-3. Script inline sans `src` contenant `fbq(`, `gtag(`, `GTM-`, `ttq.`, `static.hotjar.com` (Hotjar) ou `clarity.ms/tag` (Clarity). Pour Hotjar et Clarity, la signature affichée est donc le domaine détecté dans le snippet officiel.
+3. Script inline sans `src` contenant `fbq(`, `gtag(`, `GTM-`, `ttq.`, `static.hotjar.com` (Hotjar), `clarity.ms/tag` (Clarity) ou `t.contentsquare.net` (Contentsquare). Pour ces trois traceurs, la signature affichée est donc le domaine détecté dans le snippet officiel.
+Une `src` relative au protocole (`//t.contentsquare.net/uxa/ID.js`) est traitée comme une URL `https:` ; la trouvaille garde la `src` telle qu'écrite.
 
-Traceurs nommés : GA4, GTM, Meta Pixel, TikTok, Hotjar, Clarity. Tout autre domaine externe : « tiers non identifié ».
+Traceurs nommés : GA4, GTM, Meta Pixel, TikTok, Hotjar, Clarity, Contentsquare. Tout autre domaine externe : « tiers non identifié ».
 
 Un script est **conditionné** si :
 - (a) script inline : sa signature apparaît APRÈS un appel à `customerPrivacy.analyticsProcessingAllowed(`,
@@ -42,7 +43,7 @@ Un script est **conditionné** si :
 
 ### Casse
 
-La casse est ignorée UNIQUEMENT pour les signatures de domaine (`static.hotjar.com`, `clarity.ms/tag`, domaines des `src`).
+La casse est ignorée UNIQUEMENT pour les signatures de domaine (`static.hotjar.com`, `clarity.ms/tag`, `t.contentsquare.net`, domaines des `src`).
 Les signatures de code (`fbq(`, `gtag(`, `GTM-`, `ttq.`) sont sensibles à la casse : `gtm-banner` ne déclenche rien, `GTM-ABC123` oui.
 
 ### Comportements ratifiés
@@ -73,7 +74,9 @@ Le code 2 prime sur le code 1 ; les trouvailles restent affichées.
 - **Appels `hj(` / `clarity(` seuls.** Ces signatures ont été supprimées (faux négatifs sur les snippets officiels, identifiants ambigus) :
   un `hj('event', …)` ou `clarity('set', …)` sans le snippet de chargement dans le même bloc n'est plus détecté. Un traceur chargé via GTM n'est pas vu non plus.
 - Dawn v16.2.0 (copie figée dans `tests/fixtures/e1_dawn/`) est analysé sans trouvaille ; les autres thèmes ne sont pas vérifiés.
-- Hors périmètre : `createElement('script')`, app blocks, `assets/*.js`, `script_tag` appliqué à une variable, réseau.
+- **Contentsquare.** Seul le domaine `t.contentsquare.net` est reconnu. Un snippet Hotjar récent chargé via Contentsquare est signalé « Contentsquare », jamais « Hotjar ».
+- **Chargements par `createElement`.** Ils ne sont détectés que si le domaine d'un traceur connu apparaît dans le bloc `<script>` : un script créé dynamiquement vers un domaine inconnu n'est pas vu.
+- Hors périmètre : `createElement('script')` (voir ci-dessus), app blocks, `assets/*.js`, `script_tag` appliqué à une variable, réseau.
 - Le « domaine de la boutique » n'est pas connaissable statiquement : il est reconnu via les URL relatives, `asset_url`, `shop.url`, `shop.domain`.
 
 ## Tests
@@ -81,7 +84,8 @@ Le code 2 prime sur le code 1 ; les trouvailles restent affichées.
 Vérification avant compte rendu : `python scripts/verifier.py <commit_tests> [--sans-reseau]`.
 Le script refuse (code 1, liste des fichiers) si `tests/`, `scripts/verifier.py` ou `pyproject.toml` ont changé depuis `<commit_tests>`
 (modifications commitées, non commitées ou fichiers non suivis). Sinon il lance `python -m pytest -v`, écrit la sortie brute
-(stdout+stderr) dans `resultat-tests.txt`, l'affiche, et sort avec 0 si pytest est vert, 1 sinon. Code 2 : hash inexistant ou dossier hors dépôt git.
+(stdout+stderr) dans `resultat-tests.txt`, l'affiche, et sort avec 0 si pytest est vert, 1 sinon. Code 2 : hash inexistant, dossier hors dépôt git, ou référence dont le message de commit ne commence pas par `tests:` (pytest n'est alors pas lancé).
+La référence est toujours le dernier commit `tests:` de la version, jamais le HEAD d'un commit d'implémentation.
 `--sans-reseau` passe `-m "not reseau"` à pytest.
 
 `python -m pytest -v` (pytest en dépendance de dev). Un mini-thème par critère dans `tests/fixtures/`, plus une copie figée de Dawn v16.2.0 (E1).
