@@ -1,6 +1,6 @@
 """Vérifie le périmètre des commits depuis le dernier commit de tests, puis lance pytest.
 
-Usage : python scripts/verifier.py [<commit_tests>] [--sans-reseau]
+Usage : python scripts/verifier.py [<commit_tests>] [--sans-reseau] [--rapide]
 Sans argument, la référence est le dernier commit dont le message commence par « tests: ».
 Opère sur le dépôt git du dossier courant.
 Codes : 0 pytest vert ; 1 périmètre violé ou pytest rouge ;
@@ -54,7 +54,8 @@ def main(argv=None):
     ap = argparse.ArgumentParser(prog="verifier.py", description=__doc__.splitlines()[0])
     ap.add_argument("commit_tests", nargs="?",
                     help="commit où les tests ont été figés (défaut : dernier commit « tests: »)")
-    ap.add_argument("--sans-reseau", action="store_true", help='passe -m "not reseau" à pytest')
+    ap.add_argument("--sans-reseau", action="store_true", help='exclut les tests marqués « reseau » (-m "not reseau")')
+    ap.add_argument("--rapide", action="store_true", help='exclut les tests marqués « lent » (dépôts git, hook) ; se combine avec --sans-reseau')
     args = ap.parse_args(argv)
 
     try:
@@ -124,8 +125,9 @@ def main(argv=None):
     # En parallèle, sauf si on tourne déjà dans un worker xdist (pas de workers imbriqués) ou sans xdist.
     if "PYTEST_XDIST_WORKER" not in env and importlib.util.find_spec("xdist") is not None:
         cmd += ["-n", "auto"]
-    if args.sans_reseau:
-        cmd += ["-m", "not reseau"]
+    exclus = (["not reseau"] if args.sans_reseau else []) + (["not lent"] if args.rapide else [])
+    if exclus:
+        cmd += ["-m", " and ".join(exclus)]
     # Sortie affichée en direct ET écrite telle quelle (mêmes octets) dans SORTIE.
     sys.stdout.flush()
     proc = subprocess.Popen(cmd, cwd=root, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, env=env)
