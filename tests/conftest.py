@@ -34,6 +34,10 @@ def run_cli(path, *args):
     return Result(proc)
 
 
+def pytest_configure(config):
+    config.addinivalue_line("markers", "reseau: test nécessitant un accès réseau (pip install télécharge setuptools)")
+
+
 @pytest.fixture
 def run():
     return run_cli
