@@ -37,7 +37,7 @@ def make_repo(tmp_path, test_body="def test_ok():\n    pass\n"):
     write(repo, "src/x.py", "X = 1\n")
     write(repo, "tests/test_ok.py", test_body)
     git(repo, "add", "-A")
-    git(repo, "commit", "-q", "-m", "tests")
+    git(repo, "commit", "-q", "-m", "tests: base")
     return repo, git(repo, "rev-parse", "HEAD")
 
 
@@ -149,3 +149,17 @@ def test_J3_dossier_non_git(tmp_path):
     p = verifier(d, "HEAD")
     assert p.returncode == 2
     assert "git" in (p.stdout + p.stderr).lower()
+
+
+# ---------- L1 : la référence doit être un commit « tests: » ----------
+
+def test_L1_reference_non_tests(tmp_path):
+    repo, _ = make_repo(tmp_path)
+    write(repo, "src/x.py", "X = 2" + chr(10))
+    git(repo, "commit", "-q", "-am", "feat: implémentation")
+    impl = git(repo, "rev-parse", "HEAD")
+    p = verifier(repo, impl)
+    assert p.returncode == 2, p.stdout + p.stderr
+    assert "tests:" in p.stdout + p.stderr
+    assert "feat: implémentation" in p.stdout + p.stderr
+    assert not (repo / "resultat-tests.txt").exists()  # pytest n'a pas été lancé

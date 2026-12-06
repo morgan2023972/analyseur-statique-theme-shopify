@@ -1,3 +1,4 @@
+* text=auto eol=lf
 # Les fixtures sont figées octet pour octet (pas de conversion de fin de ligne)
 tests/fixtures/** -text
 tests/fixtures/c4_bad_encoding/snippets/broken.liquid binary

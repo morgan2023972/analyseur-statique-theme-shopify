@@ -1,0 +1,32 @@
+<!doctype html>
+<html>
+<head>
+<script>
+  (function () {
+    window._uxa = window._uxa || [];
+    if (typeof CS_CONF === "undefined") {
+      window._uxa.push([
+        "setPath",
+        window.location.pathname +
+          window.location.hash.replace("#", "?__"),
+        { lifespan: "onNextPageviewOnly" }
+      ]);
+      var mt = document.createElement("script");
+      mt.type = "text/javascript";
+      mt.async = true;
+      mt.src = "//t.contentsquare.net/uxa/abcdef0123456.js";
+      document.getElementsByTagName("head")[0].appendChild(mt);
+    } else {
+      window._uxa.push([
+        "trackPageview",
+        window.location.pathname +
+          window.location.hash.replace("#", "?__"),
+      ]);
+    }
+  })();
+</script>
+</head>
+<body>
+{{ content_for_layout }}
+</body>
+</html>

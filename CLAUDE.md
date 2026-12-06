@@ -29,3 +29,5 @@ Analyseur statique de thème Shopify : signale les scripts tiers chargés sans c
 - Toute limite connue va dans « Limites connues » du README.
 - Avant tout compte rendu, lance `python scripts/verifier.py <commit_tests>`.
 - À partir de la V1.3, scripts/verifier.py et pyproject.toml sont protégés comme tests/ : ne les modifie qu'au commit de tests.
+- Un test qui compare une sortie fixe son encodage et ses fins de ligne.
+- La référence de verifier.py est toujours le dernier commit tests: de la version, jamais HEAD d'un commit d'implémentation.
