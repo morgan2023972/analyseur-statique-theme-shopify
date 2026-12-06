@@ -1,0 +1,117 @@
+"""Critères V1.6 : U1 (xdist), U2 (sortie en direct + fichier), V2 (messages). Dépôts temporaires."""
+import os
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+from test_verifier import GIT_ENV, VERIFIER, git, make_repo, write
+from test_verifier_v14 import git_raw, make_hook_repo, sortie
+
+ROOT = Path(__file__).resolve().parent.parent
+
+
+def lancer(cwd, *args, env_extra=None, sans=()):
+    """verifier.py avec un environnement maîtrisé ; `sans` : variables retirées."""
+    env = {**os.environ, "PYTHONDONTWRITEBYTECODE": "1", "PYTHONUTF8": "1"}
+    env.pop("PYTHONPATH", None)
+    for k in sans:
+        env.pop(k, None)
+    env.update(env_extra or {})
+    return subprocess.run([sys.executable, str(VERIFIER), *args], cwd=str(cwd),
+                          capture_output=True, env=env)
+
+
+# ---------- U1 : -n auto, sauf dans un worker xdist ----------
+
+def test_U1_parallele_par_defaut(tmp_path):
+    repo, h = make_repo(tmp_path)
+    p = lancer(repo, h, sans=("PYTEST_XDIST_WORKER",))
+    assert p.returncode == 0, p.stdout + p.stderr
+    assert b"[gw" in (repo / "resultat-tests.txt").read_bytes()  # lignes -v préfixées par le worker xdist
+
+
+def test_U1_pas_de_n_auto_dans_un_worker_xdist(tmp_path):
+    repo, h = make_repo(tmp_path)
+    p = lancer(repo, h, env_extra={"PYTEST_XDIST_WORKER": "gw0"})
+    assert p.returncode == 0, p.stdout + p.stderr
+    out = (repo / "resultat-tests.txt").read_bytes()
+    assert b"1 passed" in out
+    assert b"[gw" not in out  # exécution séquentielle : pas de workers imbriqués
+
+
+# ---------- U2 : sortie en direct ET fichier identique ----------
+
+def test_U2_octets_identiques_au_fichier(tmp_path):
+    repo, h = make_repo(tmp_path)
+    p = lancer(repo, h)
+    assert p.returncode == 0, p.stdout + p.stderr
+    assert p.stdout == (repo / "resultat-tests.txt").read_bytes()
+
+
+def test_U2_sortie_en_direct(tmp_path):
+    body = "import time\n\ndef test_lent():\n    time.sleep(12)\n"
+    repo, h = make_repo(tmp_path, body)
+    env = {**os.environ, "PYTHONDONTWRITEBYTECODE": "1", "PYTHONUTF8": "1", "PYTHONUNBUFFERED": "1"}
+    env.pop("PYTHONPATH", None)
+    env.pop("PYTEST_XDIST_WORKER", None)
+    proc = subprocess.Popen([sys.executable, str(VERIFIER), h], cwd=str(repo), env=env,
+                            stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    try:
+        vu = b""
+        debut = time.time()
+        while b"test session starts" not in vu and time.time() - debut < 8:
+            morceau = os.read(proc.stdout.fileno(), 4096)
+            if not morceau:
+                break
+            vu += morceau
+        assert b"test session starts" in vu, vu
+        assert time.time() - debut < 8, "la sortie n'est arrivée qu'à la fin du processus (test de 12 s)"
+        assert proc.poll() is None, "la sortie n'est arrivée qu'à la fin du processus"
+    finally:
+        out, _ = proc.communicate(timeout=120)
+    assert proc.returncode == 0
+    assert (vu + out) == (repo / "resultat-tests.txt").read_bytes()
+
+
+# ---------- V2 : messages ----------
+
+def test_V2_refus_hors_autorises_cite_autorises(tmp_path):
+    repo, h = make_repo(tmp_path)
+    write(repo, ".gitignore", "__pycache__/\n*.tmp\n")
+    git(repo, "commit", "-q", "-am", "feat: gitignore")
+    p = lancer(repo, h)
+    texte = (p.stdout + p.stderr).decode("utf-8")
+    assert p.returncode == 1, texte
+    for autorise in ("src/", "README.md", "CLAUDE.md"):
+        assert autorise in texte
+    assert ".claude/" not in texte and "pyproject.toml" not in texte  # pas la liste PROTEGES
+    assert "protégés" not in texte
+
+
+def test_V2_dossier_github_est_protege(tmp_path):
+    repo, h = make_repo(tmp_path)
+    write(repo, ".github/workflows/x.yml", "name: x\n")  # non suivi
+    p = lancer(repo, h)
+    assert p.returncode == 1, p.stdout + p.stderr
+    assert ".github/workflows/x.yml" in p.stdout.decode("utf-8").splitlines()
+
+
+def test_V2_le_hook_dit_refuse_avec_accent(tmp_path):
+    repo = make_hook_repo(tmp_path)
+    write(repo, "src/x.py", "X = 2\n")  # casse le test de make_hook_repo
+    git(repo, "add", "-A")
+    p = git_raw(repo, "commit", "-m", "feat: casse")
+    assert p.returncode != 0, sortie(p)
+    assert "refusé" in sortie(p)
+    assert "refuse " not in sortie(p).replace("refusé", "")
+
+
+def test_V2_hook_arbre_sale_dit_refuse_avec_accent(tmp_path):
+    repo = make_hook_repo(tmp_path)
+    write(repo, "src/x.py", "X = 1\nY = 2\n")
+    git(repo, "add", "src/x.py")
+    write(repo, "README.md", "# modifié, non indexé\n")
+    p = git_raw(repo, "commit", "-m", "feat: ok")
+    assert p.returncode != 0, sortie(p)
+    assert "refusé" in sortie(p) and "indexe ou git stash" in sortie(p)
