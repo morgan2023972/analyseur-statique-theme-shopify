@@ -81,12 +81,34 @@ Le code 2 prime sur le code 1 ; les trouvailles restent affichées.
 
 ## Tests
 
-Vérification avant compte rendu : `python scripts/verifier.py <commit_tests> [--sans-reseau]`.
-Le script refuse (code 1, liste des fichiers) si `tests/`, `scripts/verifier.py` ou `pyproject.toml` ont changé depuis `<commit_tests>`
-(modifications commitées, non commitées ou fichiers non suivis). Sinon il lance `python -m pytest -v`, écrit la sortie brute
-(stdout+stderr) dans `resultat-tests.txt`, l'affiche, et sort avec 0 si pytest est vert, 1 sinon. Code 2 : hash inexistant, dossier hors dépôt git, ou référence dont le message de commit ne commence pas par `tests:` (pytest n'est alors pas lancé).
-La référence est toujours le dernier commit `tests:` de la version, jamais le HEAD d'un commit d'implémentation.
+### Vérificateur : `python scripts/verifier.py [<commit_tests>] [--sans-reseau]`
+
+Sans argument, la référence est le dernier commit dont le message commence par `tests:` (code 2 s'il n'y en a pas).
+Une référence explicite doit elle aussi être un commit `tests:`, et être le DERNIER : un commit `tests:` postérieur donne le code 2
+(« la référence n'est pas le dernier commit tests: »). La référence est toujours le dernier commit `tests:` de la version, jamais le HEAD d'un commit d'implémentation.
+
+Règles de chemins (constantes en tête du script) :
+
+- `PROTEGES` = `tests/`, `scripts/`, `pyproject.toml`, `.claude/` : ne changent que dans un commit `tests:`.
+- `AUTORISES` = `src/`, `README.md`, `CLAUDE.md` : seuls chemins que les commits non `tests:` peuvent toucher.
+
+Depuis la référence, chaque commit non `tests:` est contrôlé ; les modifications non commitées (indexées ou non) hors `AUTORISES`
+et les fichiers non suivis dans `PROTEGES` le sont aussi. Une violation donne le code 1, les fichiers sont listés sur stdout et pytest n'est pas lancé.
+Sinon le script lance `python -m pytest -v` (sans variables `GIT_*`), écrit la sortie brute (stdout+stderr) dans `resultat-tests.txt`,
+l'affiche, et sort avec 0 si pytest est vert, 1 sinon. Les informations de contrôle (référence retenue, détail des violations) vont sur stderr.
+Code 2 : dépôt git invalide, hash inexistant, référence qui n'est pas le dernier commit `tests:`, ou aucun commit `tests:`.
 `--sans-reseau` passe `-m "not reseau"` à pytest.
+
+### Hook git : `python scripts/installer_hook.py`
+
+Installe `.git/hooks/commit-msg` (relancer l'installateur remplace le hook ; un hook étranger est sauvegardé en `commit-msg.avant-installation`).
+Le hook laisse passer un message qui commence par `tests:`. Sinon il refuse le commit s'il reste des modifications non indexées sur des fichiers suivis
+(« indexe ou git stash »), puis lance `scripts/verifier.py --sans-reseau` et bloque le commit si le code n'est pas 0, en affichant la sortie.
+Sous Windows, Git for Windows exécute le hook avec son `sh` ; le hook appelle le chemin absolu de l'interpréteur Python qui a lancé l'installateur
+(il ne dépend pas du `PATH`) et il est écrit avec des fins de ligne LF. Si cet interpréteur disparaît (venv supprimé), relancer l'installateur.
+Le contournement (`git commit --no-verify`) est interdit par `CLAUDE.md` et par `.claude/settings.json`.
+
+Limites : les commits de fusion sont lus parent par parent, sans test dédié.
 
 `python -m pytest -v` (pytest en dépendance de dev). Un mini-thème par critère dans `tests/fixtures/`, plus une copie figée de Dawn v16.2.0 (E1).
 Le test d'installation (G1, marqueur `reseau`) crée un venv temporaire et nécessite PyPI ; `python -m pytest -m "not reseau"` l'exclut.
