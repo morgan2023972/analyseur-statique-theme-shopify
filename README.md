@@ -9,8 +9,16 @@ Analyse purement statique : pas de réseau, pas d'exécution de JS, résultats d
 ```
 python -m shopify_consent <dossier_du_thème> [--json]
 ```
-Depuis une copie du dépôt sans installation : `PYTHONPATH=src python -m shopify_consent ./mon-theme`
-(ou `pip install -e .`, qui fournit la commande `shopify-consent`).
+## Installation
+
+```
+python -m venv .venv
+.venv/Scripts/activate        # Windows ; Linux/macOS : source .venv/bin/activate
+pip install .
+shopify-consent ./mon-theme
+```
+`pip install .` télécharge `setuptools` (backend de build) : l'installation demande un accès à PyPI, l'outil lui-même n'utilise jamais le réseau.
+Sans installation : `PYTHONPATH=src python -m shopify_consent ./mon-theme`.
 
 Texte (défaut) : une ligne par trouvaille, `fichier:ligne  traceur  url_ou_signature  [statut]`,
 puis les fichiers « non analysés » avec la raison.
@@ -22,7 +30,7 @@ Statuts : `conditionne` / `non_conditionne`.
 
 1. `<script src>` vers un domaine non Shopify (hors `cdn.shopify.com`, `asset_url`, URL relatives, `shop.url`/`shop.domain`).
 2. Filtre `script_tag` appliqué à une URL littérale externe.
-3. Script inline sans `src` contenant `fbq(`, `gtag(`, `GTM-`, `ttq.`, `hj(` ou `clarity(`.
+3. Script inline sans `src` contenant `fbq(`, `gtag(`, `GTM-`, `ttq.`, `static.hotjar.com` (Hotjar) ou `clarity.ms/tag` (Clarity). Pour Hotjar et Clarity, la signature affichée est donc le domaine détecté dans le snippet officiel.
 
 Traceurs nommés : GA4, GTM, Meta Pixel, TikTok, Hotjar, Clarity. Tout autre domaine externe : « tiers non identifié ».
 
@@ -31,6 +39,12 @@ Un script est **conditionné** si :
   `customerPrivacy.marketingAllowed(` ou `customerPrivacy.userCanBeTracked(` dans le même bloc `<script>`.
   Aucun `if`/`unless`/`elsif`/`else` Liquid ne vaut consentement ; un script avec `src` externe n'est jamais conditionné par (a) ;
 - (b) `type="text/plain"` avec un attribut de CMP (`data-cookieconsent` ou `data-category`).
+
+### Comportements ratifiés
+
+- Un appel de consentement placé dans un AUTRE bloc `<script>` que la signature ne conditionne pas : non conditionné.
+- `type="text/plain"` sans attribut de CMP (`data-cookieconsent`, `data-category`) : non conditionné.
+- Un traceur dans la branche principale d'un `if` Liquid est non conditionné : aucun `if` Liquid ne conditionne.
 
 Chaque fichier est jugé isolément : les `render` ne sont pas suivis.
 
@@ -51,9 +65,13 @@ Le code 2 prime sur le code 1 ; les trouvailles restent affichées.
   le snippet est signalé non conditionné, car chaque fichier est jugé seul.
 - La règle (a) est une recherche de texte : elle ne vérifie pas la structure JS. Un appel placé dans un `if` inversé
   serait vu comme conditionnant.
+- **Appels `hj(` / `clarity(` seuls.** Ces signatures ont été supprimées (faux négatifs sur les snippets officiels, identifiants ambigus) :
+  un `hj('event', …)` ou `clarity('set', …)` sans le snippet de chargement dans le même bloc n'est plus détecté. Un traceur chargé via GTM n'est pas vu non plus.
+- Dawn v16.2.0 (copie figée dans `tests/fixtures/e1_dawn/`) est analysé sans trouvaille ; les autres thèmes ne sont pas vérifiés.
 - Hors périmètre : `createElement('script')`, app blocks, `assets/*.js`, `script_tag` appliqué à une variable, réseau.
 - Le « domaine de la boutique » n'est pas connaissable statiquement : il est reconnu via les URL relatives, `asset_url`, `shop.url`, `shop.domain`.
 
 ## Tests
 
-`python -m pytest -v` (pytest en dépendance de dev). Un mini-thème par critère dans `tests/fixtures/`.
+`python -m pytest -v` (pytest en dépendance de dev). Un mini-thème par critère dans `tests/fixtures/`, plus une copie figée de Dawn v16.2.0 (E1).
+Le test d'installation (G1, marqueur `reseau`) crée un venv temporaire et nécessite PyPI ; `python -m pytest -m "not reseau"` l'exclut.

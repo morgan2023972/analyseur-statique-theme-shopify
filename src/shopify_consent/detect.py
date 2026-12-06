@@ -22,8 +22,8 @@ SIGNATURES = (
     ("GA4", "gtag("),
     ("GTM", "GTM-"),
     ("TikTok", "ttq."),
-    ("Hotjar", "hj("),
-    ("Clarity", "clarity("),
+    ("Hotjar", "static.hotjar.com"),
+    ("Clarity", "clarity.ms/tag"),
 )
 
 SHOPIFY_HOSTS = ("cdn.shopify.com", "shopify.com")
@@ -95,14 +95,15 @@ def analyze(text, relpath):
                 findings.append(Finding(relpath, line, src, tracker_for_url(src), status))
             continue
         seen = set()
+        body_l = body.lower()
         for tracker, sig in SIGNATURES:
-            idx = body.find(sig)
+            idx = body_l.find(sig.lower())
             if idx < 0 or tracker in seen:
                 continue
             seen.add(tracker)
             st = status
             if st == NON_CONDITIONNE:
-                calls = [body.find(c) for c in PRIVACY_CALLS if c in body]
+                calls = [body.find(c) for c in PRIVACY_CALLS if c in body]  # offsets identiques : lower() conserve les longueurs ASCII
                 if calls and min(calls) < idx:
                     st = CONDITIONNE
             findings.append(Finding(relpath, line, sig, tracker, st))
