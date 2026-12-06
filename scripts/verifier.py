@@ -2,7 +2,8 @@
 
 Usage : python scripts/verifier.py <commit_tests> [--sans-reseau]
 Opère sur le dépôt git du dossier courant.
-Codes : 0 pytest vert ; 1 chemin protégé modifié ou pytest rouge ; 2 usage / dépôt invalide.
+Codes : 0 pytest vert ; 1 chemin protégé modifié ou pytest rouge ;
+2 usage / dépôt invalide / référence qui n'est pas un commit « tests: ».
 """
 import argparse
 import subprocess
@@ -10,6 +11,7 @@ import sys
 from pathlib import Path
 
 PROTEGES = ("tests/", "scripts/verifier.py", "pyproject.toml")
+PREFIXE_REFERENCE = "tests:"
 SORTIE = "resultat-tests.txt"
 
 
@@ -40,6 +42,11 @@ def main(argv=None):
     if ok.returncode != 0:
         return erreur(f"commit introuvable : {args.commit_tests}")
     commit = ok.stdout.strip()
+
+    sujet = git("log", "-1", "--format=%s", commit, cwd=root).stdout.strip()
+    if not sujet.startswith(PREFIXE_REFERENCE):
+        return erreur(f"la référence {commit[:7]} (« {sujet} ») n'est pas un commit « {PREFIXE_REFERENCE} » : "
+                      "la référence doit être le dernier commit de tests de la version, pas un commit d'implémentation")
 
     diff = git("diff", "--name-only", commit, "--", *PROTEGES, cwd=root)
     new = git("ls-files", "--others", "--exclude-standard", "--", *PROTEGES, cwd=root)
