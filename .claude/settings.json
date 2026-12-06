@@ -1,5 +1,10 @@
 {
+  "model": "opusplan",
   "permissions": {
+    "allow": [
+      "WebSearch",
+      "WebFetch"
+    ],
     "deny": [
       "Bash(git commit --no-verify:*)",
       "Bash(git commit -n:*)"

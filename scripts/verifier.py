@@ -7,13 +7,14 @@ Codes : 0 pytest vert ; 1 périmètre violé ou pytest rouge ;
 2 usage / dépôt invalide / référence invalide ou introuvable.
 """
 import argparse
+import importlib.util
 import os
 import subprocess
 import sys
 from pathlib import Path
 
 # Chemins protégés : ne changent que dans un commit « tests: ».
-PROTEGES = ("tests/", "scripts/", "pyproject.toml", ".claude/")
+PROTEGES = ("tests/", "scripts/", "pyproject.toml", ".claude/", ".github/")
 # Seuls chemins qu'un commit non « tests: » peut toucher.
 AUTORISES = ("src/", "README.md", "CLAUDE.md")
 PREFIXE_REFERENCE = "tests:"
@@ -112,22 +113,33 @@ def main(argv=None):
         hors.update(fautifs)
 
     if hors:
-        print(f"Périmètre violé depuis {commit[:7]} (chemins protégés : {PROTEGES}) :", file=sys.stderr)
+        print(f"Périmètre violé depuis {commit[:7]} (chemins autorisés : {AUTORISES}) :", file=sys.stderr)
         print("\n".join(sorted(hors)))
         return 1
 
     # --- pytest, sans variables GIT_* : dans un hook, git exporte GIT_INDEX_FILE, que les
     # dépôts temporaires des tests ne doivent pas hériter (ils toucheraient l'index réel).
     cmd = [sys.executable, "-m", "pytest", "-v"]
+    env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+    # En parallèle, sauf si on tourne déjà dans un worker xdist (pas de workers imbriqués) ou sans xdist.
+    if "PYTEST_XDIST_WORKER" not in env and importlib.util.find_spec("xdist") is not None:
+        cmd += ["-n", "auto"]
     if args.sans_reseau:
         cmd += ["-m", "not reseau"]
-    env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
-    proc = subprocess.run(cmd, cwd=root, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, env=env)
-    (Path(root) / SORTIE).write_bytes(proc.stdout)
+    # Sortie affichée en direct ET écrite telle quelle (mêmes octets) dans SORTIE.
     sys.stdout.flush()
-    sys.stdout.buffer.write(proc.stdout)
-    sys.stdout.buffer.flush()
-    return 0 if proc.returncode == 0 else 1
+    proc = subprocess.Popen(cmd, cwd=root, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, env=env)
+    fd = proc.stdout.fileno()
+    with open(Path(root) / SORTIE, "wb") as fichier:
+        while True:
+            bloc = os.read(fd, 65536)
+            if not bloc:
+                break
+            fichier.write(bloc)
+            sys.stdout.buffer.write(bloc)
+            sys.stdout.buffer.flush()
+    proc.stdout.close()
+    return 0 if proc.wait() == 0 else 1
 
 
 if __name__ == "__main__":

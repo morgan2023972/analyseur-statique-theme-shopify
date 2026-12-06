@@ -39,7 +39,7 @@ Créer 4 fixtures sur le modèle de k1–k4, chacune `tests/fixtures/<nom>_N_...
 
 Puis :
 - `python -m pytest tests/test_traceur_<nom>.py -v` : les 4 tests doivent être ROUGES (échec d'assertion, pas erreur d'import ou de fixture manquante). Sinon S'ARRÊTER, ne pas commiter, signaler.
-- `git add tests/` puis `git commit -m "tests: ajouter <Traceur>"`. Noter le hash et la sortie rouge.
+- `git add tests/` puis `git commit -m "tests: ajouter <Traceur>"`. Le hook relance `tests/test_traceur_<nom>.py` (`<nom>` = nom du traceur en minuscules, sans espaces) : il REFUSE le commit si le fichier n'existe pas, si un seul test est vert ou si pytest ne sort pas en échec d'assertion (erreur d'import, de fixture, aucun test collecté). Sinon il ajoute la sortie pytest brute à la fin du message du commit. Noter le hash ; la sortie rouge se lit avec `git log -1 --format=%B <hash>`, non reformulée.
 - Dès ce commit : `tests/` est gelé. Si un test paraît faux, s'arrêter et signaler.
 
 ## 4. Implémentation : commit « feat: traceur <Traceur> »
@@ -57,5 +57,5 @@ Puis :
 1. Source : URL, date affichée, snippet tel que copié.
 2. Signatures retenues et pourquoi (une ligne chacune), plus les ambiguïtés tranchées.
 3. Hash des deux commits (`tests: ajouter …`, `feat: traceur …`).
-4. Tests rouges après le commit `tests:` : sortie pytest non reformulée.
+4. Tests rouges après le commit `tests:` : la sortie pytest brute que le hook a ajoutée au message du commit (`git log -1 --format=%B <hash>`), non reformulée.
 5. Sortie complète de `python scripts/verifier.py <hash du commit tests: ajouter …>` (code attendu 0), non reformulée.

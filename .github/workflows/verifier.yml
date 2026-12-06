@@ -1,0 +1,20 @@
+name: verifier
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  verifier:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Installer pytest et pytest-xdist
+        run: pip install pytest pytest-xdist
+      - name: Vérifier (périmètre des commits puis tests)
+        run: python scripts/verifier.py

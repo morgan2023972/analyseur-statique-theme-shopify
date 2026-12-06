@@ -26,17 +26,20 @@ if [ ! -x "$PY" ]; then
 fi
 sujet=$(sed -e '/^#/d' -e '/^[[:space:]]*$/d' "$1" | head -n 1)
 case "$sujet" in
+  "tests: ajouter "*)
+    "$PY" scripts/hook_tests_ajouter.py "$1"
+    exit $? ;;
   tests:*) exit 0 ;;
 esac
 if ! git diff --quiet; then
-  echo "commit refuse : des fichiers suivis ont des modifications non indexees (indexe ou git stash) :" >&2
+  echo "commit refusé : des fichiers suivis ont des modifications non indexees (indexe ou git stash) :" >&2
   git diff --name-only >&2
   exit 1
 fi
 "$PY" scripts/verifier.py --sans-reseau
 code=$?
 if [ "$code" -ne 0 ]; then
-  echo "commit refuse par scripts/verifier.py (code $code)." >&2
+  echo "commit refusé par scripts/verifier.py (code $code)." >&2
 fi
 exit "$code"
 """

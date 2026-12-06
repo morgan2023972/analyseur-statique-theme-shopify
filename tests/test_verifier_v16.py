@@ -50,7 +50,19 @@ def test_U2_octets_identiques_au_fichier(tmp_path):
 
 
 def test_U2_sortie_en_direct(tmp_path):
-    body = "import time\n\ndef test_lent():\n    time.sleep(12)\n"
+    # Le test du dépôt temporaire n'avance que quand ce test a LU l'en-tête de pytest :
+    # si verifier.py bufferisait jusqu'à la fin, l'en-tête n'arriverait jamais à temps (aucun seuil de durée).
+    body = (
+        "import time\n"
+        "from pathlib import Path\n"
+        "\n"
+        "def test_attend():\n"
+        "    for _ in range(600):\n"
+        "        if Path('go').exists():\n"
+        "            return\n"
+        "        time.sleep(0.1)\n"
+        "    raise AssertionError('la sortie de pytest n a pas ete affichee en direct')\n"
+    )
     repo, h = make_repo(tmp_path, body)
     env = {**os.environ, "PYTHONDONTWRITEBYTECODE": "1", "PYTHONUTF8": "1", "PYTHONUNBUFFERED": "1"}
     env.pop("PYTHONPATH", None)
@@ -60,17 +72,18 @@ def test_U2_sortie_en_direct(tmp_path):
     try:
         vu = b""
         debut = time.time()
-        while b"test session starts" not in vu and time.time() - debut < 8:
+        while b"test session starts" not in vu and time.time() - debut < 45:
             morceau = os.read(proc.stdout.fileno(), 4096)
             if not morceau:
                 break
             vu += morceau
         assert b"test session starts" in vu, vu
-        assert time.time() - debut < 8, "la sortie n'est arrivée qu'à la fin du processus (test de 12 s)"
         assert proc.poll() is None, "la sortie n'est arrivée qu'à la fin du processus"
+        (repo / "go").write_text("ok", encoding="utf-8")
     finally:
+        (repo / "go").write_text("ok", encoding="utf-8")
         out, _ = proc.communicate(timeout=120)
-    assert proc.returncode == 0
+    assert proc.returncode == 0, vu + out
     assert (vu + out) == (repo / "resultat-tests.txt").read_bytes()
 
 
