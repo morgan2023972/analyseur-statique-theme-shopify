@@ -16,14 +16,15 @@ PRIVACY_CALLS = (
     "customerPrivacy.userCanBeTracked(",
 )
 
-# (traceur, signature inline) dans l'ordre d'affichage
+# (traceur, signature inline, ignorer_casse) dans l'ordre d'affichage.
+# Casse ignorée UNIQUEMENT pour les domaines ; les signatures de code sont sensibles à la casse.
 SIGNATURES = (
-    ("Meta Pixel", "fbq("),
-    ("GA4", "gtag("),
-    ("GTM", "GTM-"),
-    ("TikTok", "ttq."),
-    ("Hotjar", "static.hotjar.com"),
-    ("Clarity", "clarity.ms/tag"),
+    ("Meta Pixel", "fbq(", False),
+    ("GA4", "gtag(", False),
+    ("GTM", "GTM-", False),
+    ("TikTok", "ttq.", False),
+    ("Hotjar", "static.hotjar.com", True),
+    ("Clarity", "clarity.ms/tag", True),
 )
 
 SHOPIFY_HOSTS = ("cdn.shopify.com", "shopify.com")
@@ -95,15 +96,14 @@ def analyze(text, relpath):
                 findings.append(Finding(relpath, line, src, tracker_for_url(src), status))
             continue
         seen = set()
-        body_l = body.lower()
-        for tracker, sig in SIGNATURES:
-            idx = body_l.find(sig.lower())
+        for tracker, sig, ignore_case in SIGNATURES:
+            idx = body.lower().find(sig) if ignore_case else body.find(sig)
             if idx < 0 or tracker in seen:
                 continue
             seen.add(tracker)
             st = status
             if st == NON_CONDITIONNE:
-                calls = [body.find(c) for c in PRIVACY_CALLS if c in body]  # offsets identiques : lower() conserve les longueurs ASCII
+                calls = [body.find(c) for c in PRIVACY_CALLS if c in body]
                 if calls and min(calls) < idx:
                     st = CONDITIONNE
             findings.append(Finding(relpath, line, sig, tracker, st))

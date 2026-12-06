@@ -40,6 +40,11 @@ Un script est **conditionné** si :
   Aucun `if`/`unless`/`elsif`/`else` Liquid ne vaut consentement ; un script avec `src` externe n'est jamais conditionné par (a) ;
 - (b) `type="text/plain"` avec un attribut de CMP (`data-cookieconsent` ou `data-category`).
 
+### Casse
+
+La casse est ignorée UNIQUEMENT pour les signatures de domaine (`static.hotjar.com`, `clarity.ms/tag`, domaines des `src`).
+Les signatures de code (`fbq(`, `gtag(`, `GTM-`, `ttq.`) sont sensibles à la casse : `gtm-banner` ne déclenche rien, `GTM-ABC123` oui.
+
 ### Comportements ratifiés
 
 - Un appel de consentement placé dans un AUTRE bloc `<script>` que la signature ne conditionne pas : non conditionné.
@@ -72,6 +77,12 @@ Le code 2 prime sur le code 1 ; les trouvailles restent affichées.
 - Le « domaine de la boutique » n'est pas connaissable statiquement : il est reconnu via les URL relatives, `asset_url`, `shop.url`, `shop.domain`.
 
 ## Tests
+
+Vérification avant compte rendu : `python scripts/verifier.py <commit_tests> [--sans-reseau]`.
+Le script refuse (code 1, liste des fichiers) si `tests/`, `scripts/verifier.py` ou `pyproject.toml` ont changé depuis `<commit_tests>`
+(modifications commitées, non commitées ou fichiers non suivis). Sinon il lance `python -m pytest -v`, écrit la sortie brute
+(stdout+stderr) dans `resultat-tests.txt`, l'affiche, et sort avec 0 si pytest est vert, 1 sinon. Code 2 : hash inexistant ou dossier hors dépôt git.
+`--sans-reseau` passe `-m "not reseau"` à pytest.
 
 `python -m pytest -v` (pytest en dépendance de dev). Un mini-thème par critère dans `tests/fixtures/`, plus une copie figée de Dawn v16.2.0 (E1).
 Le test d'installation (G1, marqueur `reseau`) crée un venv temporaire et nécessite PyPI ; `python -m pytest -m "not reseau"` l'exclut.
