@@ -1,0 +1,29 @@
+# shopify-consent
+
+Analyseur statique de thème Shopify : signale les scripts tiers chargés sans condition de consentement.
+
+## Commandes
+
+- Tests : `python -m pytest -v`
+- Lancement sans installation : `PYTHONPATH=src python -m shopify_consent <dossier_thème> [--json]`
+- Lancement installé : `pip install .` puis `shopify-consent <dossier_thème> [--json]`
+
+## Contraintes techniques
+
+- Python 3.11+, bibliothèque standard uniquement ; pytest en dépendance de dev.
+- Aucun accès réseau dans l'outil, aucune exécution de JS.
+- Sortie déterministe.
+
+## Codes de sortie
+
+- 0 : rien à signaler (les scripts conditionnés ne comptent pas)
+- 1 : au moins un script non conditionné
+- 2 : analyse impossible ou incomplète (le code 2 prime sur le 1)
+
+## Règles de méthode
+
+- Plan d'abord : rien n'est codé avant validation.
+- Tests commités AVANT l'implémentation, dans un commit séparé.
+- Après ce commit, ne jamais modifier `tests/` ni `tests/fixtures/` ; si un test semble faux, s'arrêter et le signaler.
+- Compte rendu : hash des commits, `git diff --stat`, sortie de tests jamais reformulée.
+- Toute limite connue va dans « Limites connues » du README.
