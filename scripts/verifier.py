@@ -1,16 +1,21 @@
-"""Vérifie qu'aucun chemin protégé n'a changé depuis le commit de tests, puis lance pytest.
+"""Vérifie le périmètre des commits depuis le dernier commit de tests, puis lance pytest.
 
-Usage : python scripts/verifier.py <commit_tests> [--sans-reseau]
+Usage : python scripts/verifier.py [<commit_tests>] [--sans-reseau]
+Sans argument, la référence est le dernier commit dont le message commence par « tests: ».
 Opère sur le dépôt git du dossier courant.
-Codes : 0 pytest vert ; 1 chemin protégé modifié ou pytest rouge ;
-2 usage / dépôt invalide / référence qui n'est pas un commit « tests: ».
+Codes : 0 pytest vert ; 1 périmètre violé ou pytest rouge ;
+2 usage / dépôt invalide / référence invalide ou introuvable.
 """
 import argparse
+import os
 import subprocess
 import sys
 from pathlib import Path
 
-PROTEGES = ("tests/", "scripts/verifier.py", "pyproject.toml")
+# Chemins protégés : ne changent que dans un commit « tests: ».
+PROTEGES = ("tests/", "scripts/", "pyproject.toml", ".claude/")
+# Seuls chemins qu'un commit non « tests: » peut toucher.
+AUTORISES = ("src/", "README.md", "CLAUDE.md")
 PREFIXE_REFERENCE = "tests:"
 SORTIE = "resultat-tests.txt"
 
@@ -24,9 +29,30 @@ def erreur(msg):
     return 2
 
 
+def dans(chemin, liste):
+    """Une entrée finissant par « / » est un préfixe de dossier, sinon un nom exact."""
+    return any(chemin.startswith(e) if e.endswith("/") else chemin == e for e in liste)
+
+
+def noms(proc):
+    return [n for n in proc.stdout.split("\0") if n]
+
+
+def dernier_commit_tests(root):
+    log = git("log", "--format=%H%x09%s", cwd=root)
+    if log.returncode != 0:
+        return None
+    for ligne in log.stdout.splitlines():
+        h, _, sujet = ligne.partition("\t")
+        if sujet.startswith(PREFIXE_REFERENCE):
+            return h
+    return None
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(prog="verifier.py", description=__doc__.splitlines()[0])
-    ap.add_argument("commit_tests", help="commit où les tests ont été figés")
+    ap.add_argument("commit_tests", nargs="?",
+                    help="commit où les tests ont été figés (défaut : dernier commit « tests: »)")
     ap.add_argument("--sans-reseau", action="store_true", help='passe -m "not reseau" à pytest')
     args = ap.parse_args(argv)
 
@@ -38,30 +64,65 @@ def main(argv=None):
         return erreur("le dossier courant n'est pas un dépôt git")
     root = top.stdout.strip()
 
-    ok = git("rev-parse", "--verify", "--quiet", f"{args.commit_tests}^{{commit}}", cwd=root)
-    if ok.returncode != 0:
-        return erreur(f"commit introuvable : {args.commit_tests}")
-    commit = ok.stdout.strip()
-
+    # --- référence
+    if args.commit_tests is None:
+        commit = dernier_commit_tests(root)
+        if commit is None:
+            return erreur(f"aucun commit « {PREFIXE_REFERENCE} » dans ce dépôt : pas de référence possible")
+    else:
+        ok = git("rev-parse", "--verify", "--quiet", f"{args.commit_tests}^{{commit}}", cwd=root)
+        if ok.returncode != 0:
+            return erreur(f"commit introuvable : {args.commit_tests}")
+        commit = ok.stdout.strip()
     sujet = git("log", "-1", "--format=%s", commit, cwd=root).stdout.strip()
     if not sujet.startswith(PREFIXE_REFERENCE):
         return erreur(f"la référence {commit[:7]} (« {sujet} ») n'est pas un commit « {PREFIXE_REFERENCE} » : "
                       "la référence doit être le dernier commit de tests de la version, pas un commit d'implémentation")
+    print(f"référence : {commit[:7]} « {sujet} »", file=sys.stderr)
 
-    diff = git("diff", "--name-only", commit, "--", *PROTEGES, cwd=root)
-    new = git("ls-files", "--others", "--exclude-standard", "--", *PROTEGES, cwd=root)
+    # --- commits après la référence
+    log = git("log", "--format=%H%x09%s", f"{commit}..HEAD", cwd=root)
+    if log.returncode != 0:
+        return erreur("lecture de l'historique impossible : " + log.stderr.strip())
+    apres = [tuple(l.split("\t", 1)) for l in log.stdout.splitlines()]
+    for h, s in apres:
+        if s.startswith(PREFIXE_REFERENCE):
+            return erreur(f"la référence n'est pas le dernier commit tests: ({h[:7]} « {s} » est postérieur)")
+
+    hors = set()
+    for h, s in apres:
+        t = git("diff-tree", "-r", "--root", "-m", "--no-commit-id", "--name-only", "-z", h, cwd=root)
+        if t.returncode != 0:
+            return erreur("lecture du commit impossible : " + t.stderr.strip())
+        fautifs = [f for f in noms(t) if not dans(f, AUTORISES)]
+        if fautifs:
+            print(f"commit {h[:7]} « {s} » touche des fichiers hors {AUTORISES} : {', '.join(sorted(set(fautifs)))}",
+                  file=sys.stderr)
+            hors.update(fautifs)
+
+    # --- modifications non commitées (indexées ou non) et fichiers non suivis protégés
+    diff = git("diff", "--name-only", "-z", "HEAD", cwd=root)
+    new = git("ls-files", "--others", "--exclude-standard", "-z", cwd=root)
     if diff.returncode != 0 or new.returncode != 0:
         return erreur("lecture du dépôt impossible : " + (diff.stderr + new.stderr).strip())
-    changed = sorted(set(diff.stdout.split("\n") + new.stdout.split("\n")) - {""})
-    if changed:
-        print(f"Fichiers protégés modifiés depuis {commit[:7]} :", file=sys.stderr)
-        print("\n".join(changed))
+    fautifs = [f for f in noms(diff) if not dans(f, AUTORISES)]
+    fautifs += [f for f in noms(new) if dans(f, PROTEGES)]
+    if fautifs:
+        print(f"modifications non commitées hors {AUTORISES} : {', '.join(sorted(set(fautifs)))}", file=sys.stderr)
+        hors.update(fautifs)
+
+    if hors:
+        print(f"Périmètre violé depuis {commit[:7]} (chemins protégés : {PROTEGES}) :", file=sys.stderr)
+        print("\n".join(sorted(hors)))
         return 1
 
+    # --- pytest, sans variables GIT_* : dans un hook, git exporte GIT_INDEX_FILE, que les
+    # dépôts temporaires des tests ne doivent pas hériter (ils toucheraient l'index réel).
     cmd = [sys.executable, "-m", "pytest", "-v"]
     if args.sans_reseau:
         cmd += ["-m", "not reseau"]
-    proc = subprocess.run(cmd, cwd=root, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+    proc = subprocess.run(cmd, cwd=root, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, env=env)
     (Path(root) / SORTIE).write_bytes(proc.stdout)
     sys.stdout.flush()
     sys.stdout.buffer.write(proc.stdout)
