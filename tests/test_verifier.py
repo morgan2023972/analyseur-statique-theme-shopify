@@ -41,12 +41,12 @@ def make_repo(tmp_path, test_body="def test_ok():\n    pass\n"):
     return repo, git(repo, "rev-parse", "HEAD")
 
 
-def verifier(cwd, *args):
+def verifier(cwd, *args, binary=False):
     env = {**os.environ, "PYTHONDONTWRITEBYTECODE": "1", "PYTHONUTF8": "1"}
     env.pop("PYTHONPATH", None)
-    p = subprocess.run([sys.executable, str(VERIFIER), *args], cwd=str(cwd),
-                       capture_output=True, text=True, encoding="utf-8", env=env)
-    return p
+    kw = {} if binary else {"text": True, "encoding": "utf-8"}
+    return subprocess.run([sys.executable, str(VERIFIER), *args], cwd=str(cwd),
+                          capture_output=True, env=env, **kw)
 
 
 # ---------- J1 : fichiers protégés modifiés ----------
@@ -98,12 +98,12 @@ def test_J1_fichier_hors_chemins_proteges_ignore(tmp_path):
 
 def test_J2_pytest_vert(tmp_path):
     repo, h = make_repo(tmp_path)
-    p = verifier(repo, h)
+    p = verifier(repo, h, binary=True)
     assert p.returncode == 0, p.stdout + p.stderr
     out = (repo / "resultat-tests.txt").read_bytes()
     assert b"1 passed" in out
     assert b"test_ok" in out  # sortie -v
-    assert out.decode("utf-8") == p.stdout  # sortie affichée = fichier, non retouchée
+    assert out == p.stdout  # octets affichés = octets du fichier, non retouchés
 
 
 def test_J2_pytest_rouge(tmp_path):
