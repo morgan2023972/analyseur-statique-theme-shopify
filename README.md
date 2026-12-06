@@ -35,6 +35,21 @@ Une `src` relative au protocole (`//t.contentsquare.net/uxa/ID.js`) est traitée
 
 Traceurs nommés : GA4, GTM, Meta Pixel, TikTok, Hotjar, Clarity, Contentsquare, Pinterest. Tout autre domaine externe : « tiers non identifié ».
 
+### Sources officielles des traceurs
+
+| Traceur | Source officielle |
+|---|---|
+| GA4 | https://developers.google.com/tag-platform/gtagjs/install (date non affichée) |
+| GTM | https://support.google.com/tagmanager/answer/14847097 (date non affichée) |
+| Meta Pixel | https://developers.facebook.com/docs/meta-pixel/get-started (date non affichée) |
+| TikTok | https://ads.tiktok.com/help/article/get-started-pixel (Last updated: November 2026) |
+| Hotjar | non publique (compte requis) |
+| Clarity | https://learn.microsoft.com/en-us/clarity/setup-and-installation/clarity-setup (date non affichée dans le corps de la page) |
+| Contentsquare | https://docs.contentsquare.com/en/web/ (Last updated Dec 3, 2026) |
+| Pinterest | https://help.pinterest.com/en/business/article/install-the-base-code (date non affichée) |
+
+Un test vérifie que chaque traceur de `SIGNATURES` a une URL https dans ce tableau ; seul Hotjar (liste `EXCEPTIONS_SOURCE` du test) peut porter la mention exacte « non publique (compte requis) » à la place.
+
 Un script est **conditionné** si :
 - (a) script inline : sa signature apparaît APRÈS un appel à `customerPrivacy.analyticsProcessingAllowed(`,
   `customerPrivacy.marketingAllowed(` ou `customerPrivacy.userCanBeTracked(` dans le même bloc `<script>`.
@@ -75,6 +90,9 @@ Le code 2 prime sur le code 1 ; les trouvailles restent affichées.
   un `hj('event', …)` ou `clarity('set', …)` sans le snippet de chargement dans le même bloc n'est plus détecté. Un traceur chargé via GTM n'est pas vu non plus.
 - Dawn v16.2.0 (copie figée dans `tests/fixtures/e1_dawn/`) est analysé sans trouvaille ; les autres thèmes ne sont pas vérifiés.
 - **Contentsquare.** Seul le domaine `t.contentsquare.net` est reconnu. Un snippet Hotjar récent chargé via Contentsquare est signalé « Contentsquare », jamais « Hotjar ».
+- **Hotjar : pas de source publique.** La documentation d'installation de Hotjar exige un compte (les pages d'aide refusent les accès automatisés) : le snippet reconnu (`static.hotjar.com`) n'a donc pas pu être revérifié sur une page officielle ; le tableau des sources porte la mention « non publique (compte requis) ».
+- **GA4 et GTM : la documentation Google actuelle charge `gtm.js`.** Les pages officielles citées plus haut montrent un snippet unifié qui charge `https://www.googletagmanager.com/gtm.js?id=…`, y compris pour une installation GA4 (`gtag.js`) ; la détection d'une `src` `googletagmanager.com/gtm.js` donne « GTM », quelle que soit la balise Google réellement configurée. L'ancien chargement `googletagmanager.com/gtag/js` reste reconnu comme « GA4 ».
+- **TikTok et Clarity : snippet non publié sur la page.** Les pages officielles renvoient vers le tableau de bord de l'éditeur pour copier le code ; les domaines reconnus (`analytics.tiktok.com`, `clarity.ms/tag`) ne sont donc pas revérifiés sur une page publique.
 - **Pinterest.** Seul `s.pinimg.com/ct/core.js` est reconnu (source officielle : https://help.pinterest.com/en/business/article/install-the-base-code, date non affichée). L'appel inline `pintrk(` n'est pas retenu : un `pintrk('page')` sans le snippet de chargement dans le même bloc n'est pas détecté. Le pixel `<noscript>` (`ct.pinterest.com`) n'est pas analysé (hors `<script>`).
 - **Chargements par `createElement`.** Ils ne sont détectés que si le domaine d'un traceur connu apparaît dans le bloc `<script>` : un script créé dynamiquement vers un domaine inconnu n'est pas vu.
 - Hors périmètre : `createElement('script')` (voir ci-dessus), app blocks, `assets/*.js`, `script_tag` appliqué à une variable, réseau.
@@ -82,7 +100,7 @@ Le code 2 prime sur le code 1 ; les trouvailles restent affichées.
 
 ## Tests
 
-### Vérificateur : `python scripts/verifier.py [<commit_tests>] [--sans-reseau]`
+### Vérificateur : `python scripts/verifier.py [<commit_tests>] [--sans-reseau] [--rapide]`
 
 Sans argument, la référence est le dernier commit dont le message commence par `tests:` (code 2 s'il n'y en a pas).
 Une référence explicite doit elle aussi être un commit `tests:`, et être le DERNIER : un commit `tests:` postérieur donne le code 2
@@ -90,26 +108,30 @@ Une référence explicite doit elle aussi être un commit `tests:`, et être le 
 
 Règles de chemins (constantes en tête du script) :
 
-- `PROTEGES` = `tests/`, `scripts/`, `pyproject.toml`, `.claude/` : ne changent que dans un commit `tests:`.
+- `PROTEGES` = `tests/`, `scripts/`, `pyproject.toml`, `.claude/`, `.github/` : ne changent que dans un commit `tests:`.
 - `AUTORISES` = `src/`, `README.md`, `CLAUDE.md` : seuls chemins que les commits non `tests:` peuvent toucher.
 
 Depuis la référence, chaque commit non `tests:` est contrôlé ; les modifications non commitées (indexées ou non) hors `AUTORISES`
 et les fichiers non suivis dans `PROTEGES` le sont aussi. Une violation donne le code 1, les fichiers sont listés sur stdout et pytest n'est pas lancé.
-Sinon le script lance `python -m pytest -v` (sans variables `GIT_*`), écrit la sortie brute (stdout+stderr) dans `resultat-tests.txt`,
-l'affiche, et sort avec 0 si pytest est vert, 1 sinon. Les informations de contrôle (référence retenue, détail des violations) vont sur stderr.
+Sinon le script lance `python -m pytest -v` (sans variables `GIT_*`) en parallèle (`-n auto`, pytest-xdist) sauf s'il tourne déjà dans un worker xdist ou si xdist est absent, écrit la sortie brute (stdout+stderr) dans `resultat-tests.txt`
+et l'affiche en direct (mêmes octets), et sort avec 0 si pytest est vert, 1 sinon. Les informations de contrôle (référence retenue, détail des violations) vont sur stderr.
 Code 2 : dépôt git invalide, hash inexistant, référence qui n'est pas le dernier commit `tests:`, ou aucun commit `tests:`.
-`--sans-reseau` passe `-m "not reseau"` à pytest.
+`--sans-reseau` exclut les tests marqués `reseau` (`-m "not reseau"`), `--rapide` ceux marqués `lent` (tests qui créent des dépôts git temporaires ou lancent le hook) ; les deux se combinent (`-m "not reseau and not lent"`). Le message d'un refus pour un fichier hors périmètre cite les chemins autorisés (`AUTORISES`).
 
 ### Hook git : `python scripts/installer_hook.py`
 
 Installe `.git/hooks/commit-msg` (relancer l'installateur remplace le hook ; un hook étranger est sauvegardé en `commit-msg.avant-installation`).
-Le hook laisse passer un message qui commence par `tests:`. Sinon il refuse le commit s'il reste des modifications non indexées sur des fichiers suivis
-(« indexe ou git stash »), puis lance `scripts/verifier.py --sans-reseau` et bloque le commit si le code n'est pas 0, en affichant la sortie.
+Pour un message `tests: ajouter <Traceur>`, le hook lance `tests/test_traceur_<nom>.py` (nom en minuscules, sans espaces) : il refuse le commit si le fichier est absent, si un test est vert ou si pytest ne sort pas en échec d'assertion, et sinon ajoute la sortie pytest brute à la fin du message. Il laisse passer tout autre message qui commence par `tests:`. Sinon il refuse le commit s'il reste des modifications non indexées sur des fichiers suivis
+(« indexe ou git stash »), puis lance `scripts/verifier.py --sans-reseau --rapide` et bloque le commit si le code n'est pas 0, en affichant la sortie.
 Sous Windows, Git for Windows exécute le hook avec son `sh` ; le hook appelle le chemin absolu de l'interpréteur Python qui a lancé l'installateur
 (il ne dépend pas du `PATH`) et il est écrit avec des fins de ligne LF. Si cet interpréteur disparaît (venv supprimé), relancer l'installateur.
 Le contournement (`git commit --no-verify`) est interdit par `CLAUDE.md` et par `.claude/settings.json`.
 
+### CI GitHub
+
+`.github/workflows/verifier.yml` (ubuntu-latest, Python 3.11, `fetch-depth: 0`, pytest et pytest-xdist) lance `python scripts/verifier.py` sur chaque `push` et `pull_request` : référence automatique et suite COMPLÈTE (tests `reseau` et `lent` inclus). Le hook local, lui, ne lance que les tests rapides ; la durée dépend fortement du poste (le coût vient du démarrage de Python pour chaque test de thème).
+
 Limites : les commits de fusion sont lus parent par parent, sans test dédié.
 
 `python -m pytest -v` (pytest en dépendance de dev). Un mini-thème par critère dans `tests/fixtures/`, plus une copie figée de Dawn v16.2.0 (E1).
-Le test d'installation (G1, marqueur `reseau`) crée un venv temporaire et nécessite PyPI ; `python -m pytest -m "not reseau"` l'exclut.
+Le test d'installation (G1, marqueur `reseau`) crée un venv temporaire et nécessite PyPI ; `python -m pytest -m "not reseau"` l'exclut ; `-m "not lent"` exclut les tests de dépôts git et de hook. pytest-xdist est une dépendance de développement (`pip install ".[dev]"`) : l'outil lui-même reste en bibliothèque standard.
