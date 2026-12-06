@@ -64,6 +64,7 @@ def make_hook_repo(tmp_path, install=True):
 
 # ---------- N : périmètre de l'implémentation ----------
 
+@pytest.mark.lent
 def test_N1_commit_hors_autorises(tmp_path):
     repo, h = make_repo(tmp_path)
     write(repo, ".gitignore", "__pycache__/\n.pytest_cache/\nresultat-tests.txt\n*.tmp\n")
@@ -74,6 +75,7 @@ def test_N1_commit_hors_autorises(tmp_path):
     assert not (repo / "resultat-tests.txt").exists()  # pytest non lancé
 
 
+@pytest.mark.lent
 def test_N2_commits_src_et_readme_seulement(tmp_path):
     repo, h = make_repo(tmp_path)
     write(repo, "README.md", "# titre\n")
@@ -87,6 +89,7 @@ def test_N2_commits_src_et_readme_seulement(tmp_path):
     assert (repo / "resultat-tests.txt").exists()  # pytest lancé
 
 
+@pytest.mark.lent
 def test_N3_commit_tests_apres_la_reference(tmp_path):
     repo, h = make_repo(tmp_path)
     write(repo, "tests/test_autre.py", "def test_autre():\n    pass\n")
@@ -99,6 +102,7 @@ def test_N3_commit_tests_apres_la_reference(tmp_path):
 
 
 @pytest.mark.parametrize("indexe", [False, True])
+@pytest.mark.lent
 def test_N4_modification_non_commitee_hors_autorises(tmp_path, indexe):
     repo, h = make_repo(tmp_path)
     write(repo, ".gitignore", "__pycache__/\n.pytest_cache/\nresultat-tests.txt\n*.tmp\n")
@@ -111,6 +115,7 @@ def test_N4_modification_non_commitee_hors_autorises(tmp_path, indexe):
 
 
 @pytest.mark.parametrize("chemin,code", [(".claude/settings.json", 1), ("notes.txt", 0)])
+@pytest.mark.lent
 def test_N4_fichier_non_suivi(tmp_path, chemin, code):
     # un fichier non suivi ne compte que dans PROTEGES (.claude/ en fait partie)
     repo, h = make_repo(tmp_path)
@@ -123,6 +128,7 @@ def test_N4_fichier_non_suivi(tmp_path, chemin, code):
 
 # ---------- O : référence automatique ----------
 
+@pytest.mark.lent
 def test_O1_reference_automatique(tmp_path):
     repo, _ = make_repo(tmp_path)
     write(repo, "tests/test_autre.py", "def test_autre():\n    pass\n")
@@ -137,6 +143,7 @@ def test_O1_reference_automatique(tmp_path):
     assert (repo / "resultat-tests.txt").exists()
 
 
+@pytest.mark.lent
 def test_O2_aucun_commit_tests(tmp_path):
     repo = tmp_path / "depot"
     repo.mkdir()
@@ -152,6 +159,7 @@ def test_O2_aucun_commit_tests(tmp_path):
 
 # ---------- O3 : installateur ----------
 
+@pytest.mark.lent
 def test_O3_installe_le_hook(tmp_path):
     repo = make_hook_repo(tmp_path)
     hook = repo / ".git" / "hooks" / "commit-msg"
@@ -164,6 +172,7 @@ def test_O3_installe_le_hook(tmp_path):
     assert Path(sys.executable).as_posix() in texte  # interpréteur absolu, pas le PATH
 
 
+@pytest.mark.lent
 def test_O3_relance_remplace_proprement(tmp_path):
     repo = make_hook_repo(tmp_path)
     hook = repo / ".git" / "hooks" / "commit-msg"
@@ -175,6 +184,7 @@ def test_O3_relance_remplace_proprement(tmp_path):
     assert not (repo / ".git" / "hooks" / "commit-msg.avant-installation").exists()
 
 
+@pytest.mark.lent
 def test_O3_hook_etranger_sauvegarde(tmp_path):
     repo = make_hook_repo(tmp_path, install=False)
     hook = repo / ".git" / "hooks" / "commit-msg"
@@ -185,6 +195,7 @@ def test_O3_hook_etranger_sauvegarde(tmp_path):
     assert b"etranger" not in hook.read_bytes()
 
 
+@pytest.mark.lent
 def test_O3_hors_depot_git(tmp_path):
     d = tmp_path / "pas_git"
     d.mkdir()
@@ -195,6 +206,7 @@ def test_O3_hors_depot_git(tmp_path):
 
 # ---------- O4 : le hook en situation ----------
 
+@pytest.mark.lent
 def test_O4_feat_qui_casse_un_test_est_refuse(tmp_path):
     repo = make_hook_repo(tmp_path)
     avant = git(repo, "rev-parse", "HEAD")
@@ -206,6 +218,7 @@ def test_O4_feat_qui_casse_un_test_est_refuse(tmp_path):
     assert git(repo, "rev-parse", "HEAD") == avant
 
 
+@pytest.mark.lent
 def test_O4_feat_correct_est_accepte(tmp_path):
     repo = make_hook_repo(tmp_path)
     avant = git(repo, "rev-parse", "HEAD")
@@ -216,6 +229,7 @@ def test_O4_feat_correct_est_accepte(tmp_path):
     assert git(repo, "rev-parse", "HEAD") != avant
 
 
+@pytest.mark.lent
 def test_O4_feat_touchant_gitignore_est_refuse(tmp_path):
     repo = make_hook_repo(tmp_path)
     avant = git(repo, "rev-parse", "HEAD")
@@ -227,6 +241,7 @@ def test_O4_feat_touchant_gitignore_est_refuse(tmp_path):
     assert git(repo, "rev-parse", "HEAD") == avant
 
 
+@pytest.mark.lent
 def test_O4_commit_tests_rouge_est_accepte(tmp_path):
     repo = make_hook_repo(tmp_path)
     avant = git(repo, "rev-parse", "HEAD")
@@ -239,6 +254,7 @@ def test_O4_commit_tests_rouge_est_accepte(tmp_path):
 
 # ---------- O6 : modifications non indexées ----------
 
+@pytest.mark.lent
 def test_O6_feat_correct_avec_modification_non_indexee_est_refuse(tmp_path):
     repo = make_hook_repo(tmp_path)
     avant = git(repo, "rev-parse", "HEAD")

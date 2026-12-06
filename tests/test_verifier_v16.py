@@ -5,8 +5,12 @@ import sys
 import time
 from pathlib import Path
 
+import pytest
+
 from test_verifier import GIT_ENV, VERIFIER, git, make_repo, write
 from test_verifier_v14 import git_raw, make_hook_repo, sortie
+
+pytestmark = pytest.mark.lent
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -128,3 +132,58 @@ def test_V2_hook_arbre_sale_dit_refuse_avec_accent(tmp_path):
     p = git_raw(repo, "commit", "-m", "feat: ok")
     assert p.returncode != 0, sortie(p)
     assert "refusé" in sortie(p) and "indexe ou git stash" in sortie(p)
+
+
+# ---------- --rapide : exclut les tests « lent » ----------
+
+TEST_LENT = (
+    "import pytest\n"
+    "\n"
+    "@pytest.mark.lent\n"
+    "def test_lent():\n"
+    "    assert False\n"
+    "\n"
+    "@pytest.mark.reseau\n"
+    "def test_net():\n"
+    "    assert False\n"
+    "\n"
+    "def test_ok():\n"
+    "    pass\n"
+)
+CONFTEST_MARQUEURS = (
+    "def pytest_configure(config):\n"
+    "    config.addinivalue_line('markers', 'lent: x')\n"
+    "    config.addinivalue_line('markers', 'reseau: x')\n"
+)
+
+
+def _repo_marqueurs(tmp_path):
+    repo, h = make_repo(tmp_path, TEST_LENT)
+    write(repo, "tests/conftest.py", CONFTEST_MARQUEURS)
+    git(repo, "add", "-A")
+    git(repo, "commit", "-q", "-m", "tests: marqueurs")
+    return repo, git(repo, "rev-parse", "HEAD")
+
+
+def test_rapide_exclut_les_tests_lent(tmp_path):
+    repo, h = _repo_marqueurs(tmp_path)
+    assert lancer(repo, h).returncode == 1  # sans option : tout tourne
+    p = lancer(repo, h, "--rapide")
+    out = (repo / "resultat-tests.txt").read_text(encoding="utf-8")
+    assert "test_net" in out  # --rapide seul n'exclut pas les tests réseau, qui échouent ici
+    assert "test_lent" not in out
+    assert p.returncode == 1
+
+
+def test_sans_reseau_et_rapide_se_combinent(tmp_path):
+    repo, h = _repo_marqueurs(tmp_path)
+    p = lancer(repo, h, "--sans-reseau", "--rapide")
+    assert p.returncode == 0, p.stdout + p.stderr
+    out = (repo / "resultat-tests.txt").read_text(encoding="utf-8")
+    assert "2 deselected" in out and "1 passed" in out
+
+
+def test_le_hook_lance_sans_reseau_et_rapide(tmp_path):
+    repo = make_hook_repo(tmp_path)
+    hook = (repo / ".git" / "hooks" / "commit-msg").read_text(encoding="utf-8")
+    assert "scripts/verifier.py --sans-reseau --rapide" in hook

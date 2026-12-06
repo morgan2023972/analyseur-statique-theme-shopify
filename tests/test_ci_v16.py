@@ -39,6 +39,11 @@ def test_S_workflow_declencheurs_push_et_pull_request():
     assert re.search(r"^\s*pull_request\s*:", t, re.M)
 
 
+def test_S_workflow_lance_tout_sans_exclusion():
+    t = _workflow()
+    assert "--rapide" not in t and "--sans-reseau" not in t
+
+
 def test_U1_xdist_en_dependance_de_dev_uniquement():
     data = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
     assert data["project"]["dependencies"] == []  # l'outil reste en bibliothèque standard

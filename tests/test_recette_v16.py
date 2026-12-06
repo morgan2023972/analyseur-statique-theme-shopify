@@ -6,6 +6,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+import pytest
+
 from test_verifier import git, write
 from test_verifier_v14 import git_raw, installer, sortie
 
@@ -30,14 +32,57 @@ def _lignes_tableau_sources():
     raise AssertionError("tableau « Traceur | Source officielle » absent du README")
 
 
+# Traceurs sans documentation publique : la mention exacte remplace l'URL (liste fermée).
+EXCEPTIONS_SOURCE = {"Hotjar"}
+MENTION = "non publique (compte requis)"
+
+
+def erreurs_sources(lignes, noms):
+    """lignes : {traceur: texte de la colonne source} ; retourne la liste des erreurs."""
+    erreurs = []
+    for nom in sorted(noms):
+        if nom not in lignes:
+            erreurs.append(f"{nom} absent du tableau")
+            continue
+        texte = lignes[nom]
+        if re.search(r"https://\S+", texte):
+            continue
+        if nom in EXCEPTIONS_SOURCE and MENTION in texte:
+            continue
+        erreurs.append(f"{nom} : ni URL https ni exception autorisée")
+    return erreurs
+
+
 def test_T1_chaque_traceur_a_une_source_https():
     from shopify_consent.detect import SIGNATURES
     rows = {r[0]: " ".join(r[1:]) for r in _lignes_tableau_sources()}
     noms = {nom for nom, _, _ in SIGNATURES}
     assert noms, "SIGNATURES vide"
-    for nom in sorted(noms):
-        assert nom in rows, f"{nom} absent du tableau"
-        assert re.search(r"https://\S+", rows[nom]), f"{nom} : pas d'URL https"
+    assert erreurs_sources(rows, noms) == []
+
+
+def test_T1_exception_hotjar_avec_mention_exacte():
+    assert erreurs_sources({"Hotjar": MENTION}, {"Hotjar"}) == []
+
+
+def test_T1_hotjar_avec_url_reste_valide():
+    assert erreurs_sources({"Hotjar": "https://help.hotjar.com/x"}, {"Hotjar"}) == []
+
+
+def test_T1_hotjar_sans_rien_ou_mention_alteree_echoue():
+    assert erreurs_sources({"Hotjar": ""}, {"Hotjar"})
+    assert erreurs_sources({"Hotjar": "Non publique (compte requis)"}, {"Hotjar"})
+    assert erreurs_sources({"Hotjar": "non publique"}, {"Hotjar"})
+
+
+def test_T1_autre_traceur_avec_la_mention_echoue():
+    assert erreurs_sources({"GA4": MENTION}, {"GA4"})
+    assert erreurs_sources({"Pinterest": MENTION, "Hotjar": MENTION}, {"Pinterest", "Hotjar"}) == [
+        "Pinterest : ni URL https ni exception autorisée"]
+
+
+def test_T1_exceptions_limitees_a_hotjar():
+    assert EXCEPTIONS_SOURCE == {"Hotjar"}
 
 
 # ---------- T2 ----------
@@ -69,6 +114,7 @@ def message(repo):
     return git(repo, "log", "-1", "--format=%B")
 
 
+@pytest.mark.lent
 def test_T2_test_rouge_accepte_et_sortie_ajoutee(tmp_path):
     repo = make_t2_repo(tmp_path)
     write(repo, "tests/test_traceur_foo.py", ROUGE)
@@ -80,6 +126,7 @@ def test_T2_test_rouge_accepte_et_sortie_ajoutee(tmp_path):
     assert "test_traceur_foo.py" in m and "assert 1 == 2" in m and "1 failed" in m
 
 
+@pytest.mark.lent
 def test_T2_slug_minuscules_sans_espace(tmp_path):
     repo = make_t2_repo(tmp_path)
     write(repo, "tests/test_traceur_metapixel.py", ROUGE)
@@ -89,6 +136,7 @@ def test_T2_slug_minuscules_sans_espace(tmp_path):
     assert "1 failed" in message(repo)
 
 
+@pytest.mark.lent
 def test_T2_test_vert_refuse(tmp_path):
     repo = make_t2_repo(tmp_path)
     avant = git(repo, "rev-parse", "HEAD")
@@ -100,6 +148,7 @@ def test_T2_test_vert_refuse(tmp_path):
     assert git(repo, "rev-parse", "HEAD") == avant
 
 
+@pytest.mark.lent
 def test_T2_un_seul_test_vert_suffit_a_refuser(tmp_path):
     repo = make_t2_repo(tmp_path)
     avant = git(repo, "rev-parse", "HEAD")
@@ -110,6 +159,7 @@ def test_T2_un_seul_test_vert_suffit_a_refuser(tmp_path):
     assert git(repo, "rev-parse", "HEAD") == avant
 
 
+@pytest.mark.lent
 def test_T2_fichier_absent_refuse(tmp_path):
     repo = make_t2_repo(tmp_path)
     avant = git(repo, "rev-parse", "HEAD")
@@ -121,6 +171,7 @@ def test_T2_fichier_absent_refuse(tmp_path):
     assert git(repo, "rev-parse", "HEAD") == avant
 
 
+@pytest.mark.lent
 def test_T2_erreur_d_import_refusee(tmp_path):
     repo = make_t2_repo(tmp_path)
     avant = git(repo, "rev-parse", "HEAD")
@@ -131,6 +182,7 @@ def test_T2_erreur_d_import_refusee(tmp_path):
     assert git(repo, "rev-parse", "HEAD") == avant
 
 
+@pytest.mark.lent
 def test_T2_autres_commits_tests_inchanges(tmp_path):
     repo = make_t2_repo(tmp_path)
     write(repo, "tests/test_traceur_foo.py", VERT)
