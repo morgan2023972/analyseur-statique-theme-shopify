@@ -30,10 +30,10 @@ Statuts : `conditionne` / `non_conditionne`.
 
 1. `<script src>` vers un domaine non Shopify (hors `cdn.shopify.com`, `asset_url`, URL relatives, `shop.url`/`shop.domain`).
 2. Filtre `script_tag` appliqué à une URL littérale externe.
-3. Script inline sans `src` contenant `fbq(`, `gtag(`, `GTM-`, `ttq.`, `static.hotjar.com` (Hotjar), `clarity.ms/tag` (Clarity) ou `t.contentsquare.net` (Contentsquare). Pour ces trois traceurs, la signature affichée est donc le domaine détecté dans le snippet officiel.
+3. Script inline sans `src` contenant `fbq(`, `gtag(`, `GTM-`, `ttq.`, `static.hotjar.com` (Hotjar), `clarity.ms/tag` (Clarity) `t.contentsquare.net` (Contentsquare) ou `s.pinimg.com/ct/core.js` (Pinterest). Pour ces quatre traceurs, la signature affichée est donc le domaine détecté dans le snippet officiel.
 Une `src` relative au protocole (`//t.contentsquare.net/uxa/ID.js`) est traitée comme une URL `https:` ; la trouvaille garde la `src` telle qu'écrite.
 
-Traceurs nommés : GA4, GTM, Meta Pixel, TikTok, Hotjar, Clarity, Contentsquare. Tout autre domaine externe : « tiers non identifié ».
+Traceurs nommés : GA4, GTM, Meta Pixel, TikTok, Hotjar, Clarity, Contentsquare, Pinterest. Tout autre domaine externe : « tiers non identifié ».
 
 Un script est **conditionné** si :
 - (a) script inline : sa signature apparaît APRÈS un appel à `customerPrivacy.analyticsProcessingAllowed(`,
@@ -43,7 +43,7 @@ Un script est **conditionné** si :
 
 ### Casse
 
-La casse est ignorée UNIQUEMENT pour les signatures de domaine (`static.hotjar.com`, `clarity.ms/tag`, `t.contentsquare.net`, domaines des `src`).
+La casse est ignorée UNIQUEMENT pour les signatures de domaine (`static.hotjar.com`, `clarity.ms/tag`, `t.contentsquare.net`, `s.pinimg.com/ct/core.js`, domaines des `src`).
 Les signatures de code (`fbq(`, `gtag(`, `GTM-`, `ttq.`) sont sensibles à la casse : `gtm-banner` ne déclenche rien, `GTM-ABC123` oui.
 
 ### Comportements ratifiés
@@ -75,6 +75,7 @@ Le code 2 prime sur le code 1 ; les trouvailles restent affichées.
   un `hj('event', …)` ou `clarity('set', …)` sans le snippet de chargement dans le même bloc n'est plus détecté. Un traceur chargé via GTM n'est pas vu non plus.
 - Dawn v16.2.0 (copie figée dans `tests/fixtures/e1_dawn/`) est analysé sans trouvaille ; les autres thèmes ne sont pas vérifiés.
 - **Contentsquare.** Seul le domaine `t.contentsquare.net` est reconnu. Un snippet Hotjar récent chargé via Contentsquare est signalé « Contentsquare », jamais « Hotjar ».
+- **Pinterest.** Seul `s.pinimg.com/ct/core.js` est reconnu (source officielle : https://help.pinterest.com/en/business/article/install-the-base-code, date non affichée). L'appel inline `pintrk(` n'est pas retenu : un `pintrk('page')` sans le snippet de chargement dans le même bloc n'est pas détecté. Le pixel `<noscript>` (`ct.pinterest.com`) n'est pas analysé (hors `<script>`).
 - **Chargements par `createElement`.** Ils ne sont détectés que si le domaine d'un traceur connu apparaît dans le bloc `<script>` : un script créé dynamiquement vers un domaine inconnu n'est pas vu.
 - Hors périmètre : `createElement('script')` (voir ci-dessus), app blocks, `assets/*.js`, `script_tag` appliqué à une variable, réseau.
 - Le « domaine de la boutique » n'est pas connaissable statiquement : il est reconnu via les URL relatives, `asset_url`, `shop.url`, `shop.domain`.
