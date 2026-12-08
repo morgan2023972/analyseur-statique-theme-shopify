@@ -1,9 +1,9 @@
 """Détection des scripts tiers dans un fichier .liquid (texte statique, aucune exécution)."""
 import re
-from urllib.parse import urlparse
+from urllib.parse import parse_qs, urlparse
 
 from .liquid import mask_liquid_comments
-from .model import CONDITIONNE, INCONNU, NON_CONDITIONNE, Finding
+from .model import CONDITIONNE, GOOGLE_NON_IDENTIFIE, INCONNU, NON_CONDITIONNE, Finding
 
 SCRIPT_RE = re.compile(r"<script\b([^>]*)>(.*?)</script\s*>", re.S | re.I)
 ATTR_RE = re.compile(r"""([\w:-]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+)))?""")
@@ -32,12 +32,26 @@ SIGNATURES = (
 SHOPIFY_HOSTS = ("cdn.shopify.com", "shopify.com")
 
 
+def _google_tag(url):
+    """gtm.js : le traceur est décidé par le seul paramètre `id` (préfixes sensibles à la casse)."""
+    query = url.partition("?")[2].partition("#")[0]
+    ids = parse_qs(query, keep_blank_values=True).get("id")
+    tag = ids[0].strip() if ids else ""
+    if "{{" in tag:
+        return GOOGLE_NON_IDENTIFIE
+    if tag.startswith("GTM-"):
+        return "GTM"
+    if tag.startswith("G-"):
+        return "GA4"
+    return GOOGLE_NON_IDENTIFIE
+
+
 def tracker_for_url(url):
     u = url.lower()
     if "googletagmanager.com/gtag/js" in u:
         return "GA4"
     if "googletagmanager.com/gtm.js" in u:
-        return "GTM"
+        return _google_tag(url)
     if "connect.facebook.net" in u:
         return "Meta Pixel"
     if "analytics.tiktok.com" in u:

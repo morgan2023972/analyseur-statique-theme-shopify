@@ -33,13 +33,13 @@ Statuts : `conditionne` / `non_conditionne`.
 3. Script inline sans `src` contenant `fbq(`, `gtag(`, `GTM-`, `ttq.`, `static.hotjar.com` (Hotjar), `clarity.ms/tag` (Clarity) `t.contentsquare.net` (Contentsquare) ou `s.pinimg.com/ct/core.js` (Pinterest). Pour ces quatre traceurs, la signature affichée est donc le domaine détecté dans le snippet officiel.
 Une `src` relative au protocole (`//t.contentsquare.net/uxa/ID.js`) est traitée comme une URL `https:` ; la trouvaille garde la `src` telle qu'écrite.
 
-Traceurs nommés : GA4, GTM, Meta Pixel, TikTok, Hotjar, Clarity, Contentsquare, Pinterest. Tout autre domaine externe : « tiers non identifié ».
+Traceurs nommés : GA4, GTM, Meta Pixel, TikTok, Hotjar, Clarity, Contentsquare, Pinterest. Un chargement `googletagmanager.com/gtm.js` dont l'`id` ne permet pas de conclure (id Liquid dynamique, préfixe `GT-`, `AW-`, `DC-`, id absent) : « Google (balise non identifiée) ». Tout autre domaine externe : « tiers non identifié ».
 
 ### Sources officielles des traceurs
 
 | Traceur | Source officielle |
 |---|---|
-| GA4 | https://developers.google.com/tag-platform/gtagjs/install (date non affichée) |
+| GA4 | https://developers.google.com/tag-platform/gtagjs/install (mise à jour du 06/11/2026) |
 | GTM | https://support.google.com/tagmanager/answer/14847097 (date non affichée) |
 | Meta Pixel | https://developers.facebook.com/docs/meta-pixel/get-started (date non affichée) |
 | TikTok | https://ads.tiktok.com/help/article/get-started-pixel (Last updated: November 2026) |
@@ -91,12 +91,58 @@ Le code 2 prime sur le code 1 ; les trouvailles restent affichées.
 - Dawn v16.2.0 (copie figée dans `tests/fixtures/e1_dawn/`) est analysé sans trouvaille ; les autres thèmes ne sont pas vérifiés.
 - **Contentsquare.** Seul le domaine `t.contentsquare.net` est reconnu. Un snippet Hotjar récent chargé via Contentsquare est signalé « Contentsquare », jamais « Hotjar ».
 - **Hotjar : pas de source publique.** La documentation d'installation de Hotjar exige un compte (les pages d'aide refusent les accès automatisés) : le snippet reconnu (`static.hotjar.com`) n'a donc pas pu être revérifié sur une page officielle ; le tableau des sources porte la mention « non publique (compte requis) ».
-- **GA4 et GTM : la documentation Google actuelle charge `gtm.js`.** Les pages officielles citées plus haut montrent un snippet unifié qui charge `https://www.googletagmanager.com/gtm.js?id=…`, y compris pour une installation GA4 (`gtag.js`) ; la détection d'une `src` `googletagmanager.com/gtm.js` donne « GTM », quelle que soit la balise Google réellement configurée. L'ancien chargement `googletagmanager.com/gtag/js` reste reconnu comme « GA4 ».
+- **GA4 et GTM : la documentation Google actuelle charge `gtm.js`.** La page Google de la ligne GA4 (mise à jour du 06/11/2026) montre un snippet unique qui charge `https://www.googletagmanager.com/gtm.js?id=TAG_ID`, y compris pour GA4. Pour une `src` ou un filtre `script_tag` `googletagmanager.com/gtm.js`, seul le paramètre `id` compte, quelle que soit sa position : `G-…` donne « GA4 », `GTM-…` donne « GTM » (préfixes sensibles à la casse ; un autre paramètre valant `G-…` est ignoré). Un `id` Liquid dynamique (`{{ … }}`), un autre préfixe (`GT-`, `AW-`, `DC-`) ou un `id` absent donnent « Google (balise non identifiée) ». Le chargement `googletagmanager.com/gtag/js` reste « GA4 ». Le snippet inline qui construit l'URL (`'…/gtm.js?id='+i`) est détecté par `GTM-` : « GTM ». L'`id` est lu dans l'URL telle qu'écrite : la balise réellement configurée côté Google (un conteneur GTM qui charge GA4, par exemple) n'est pas connaissable statiquement.
 - **TikTok et Clarity : snippet non publié sur la page.** Les pages officielles renvoient vers le tableau de bord de l'éditeur pour copier le code ; les domaines reconnus (`analytics.tiktok.com`, `clarity.ms/tag`) ne sont donc pas revérifiés sur une page publique.
 - **Pinterest.** Seul `s.pinimg.com/ct/core.js` est reconnu (source officielle : https://help.pinterest.com/en/business/article/install-the-base-code, date non affichée). L'appel inline `pintrk(` n'est pas retenu : un `pintrk('page')` sans le snippet de chargement dans le même bloc n'est pas détecté. Le pixel `<noscript>` (`ct.pinterest.com`) n'est pas analysé (hors `<script>`).
 - **Chargements par `createElement`.** Ils ne sont détectés que si le domaine d'un traceur connu apparaît dans le bloc `<script>` : un script créé dynamiquement vers un domaine inconnu n'est pas vu.
 - Hors périmètre : `createElement('script')` (voir ci-dessus), app blocks, `assets/*.js`, `script_tag` appliqué à une variable, réseau.
 - Le « domaine de la boutique » n'est pas connaissable statiquement : il est reconnu via les URL relatives, `asset_url`, `shop.url`, `shop.domain`.
+
+## Scénarios cachés
+
+Un dépôt GitHub privé séparé (`analyseur-scenarios-caches-`) contient des thèmes que l'implémentation n'a jamais vus : il empêche d'ajuster le code aux seuls tests visibles. Aucun contenu de scénario n'est dans ce dépôt-ci (les tests utilisent un faux dépôt dans `tests/fixtures/w_scenarios/`).
+
+Structure du dépôt caché : `scenarios/<nom>/theme/` (un thème) et `scenarios/<nom>/attendu.json`.
+
+```
+{"code_sortie": 1,
+ "trouvailles": [{"fichier": "layout/theme.liquid", "traceur": "GA4", "statut": "non_conditionne"}]}
+```
+
+Format exact de `attendu.json` (aucune autre clé n'est acceptée, sinon le fichier est invalide) :
+
+- `code_sortie` : `0`, `1` ou `2`.
+- `trouvailles` : liste d'objets `{fichier, traceur, statut}`, sans numéro de ligne.
+- `fichier` : chemin relatif à la racine du thème, avec `/` comme séparateur, quel que soit l'OS (`layout/theme.liquid`, `snippets/in_if.liquid`).
+- `statut` : liste fermée, `conditionne` ou `non_conditionne`.
+- Les trouvailles conditionnées figurent dans `--json` (avec le statut `conditionne`) : elles doivent donc être listées dans `attendu.json`. Elles ne comptent pas dans le code de sortie.
+- Comparaison : le code de sortie doit être égal, et les trouvailles sont comparées comme un multi-ensemble de `(fichier, traceur, statut)` : l'ordre est sans effet, les doublons comptent. `ligne` et `url_ou_signature` ne sont pas comparés.
+
+Exemple de sortie `--json` (fixture `k3_inline_consent`, code de sortie 0) :
+
+```
+{
+  "trouvailles": [
+    {
+      "fichier": "layout/theme.liquid",
+      "ligne": 4,
+      "url_ou_signature": "t.contentsquare.net",
+      "traceur": "Contentsquare",
+      "statut": "conditionne"
+    }
+  ],
+  "non_analyses": [],
+  "code_sortie": 0
+}
+```
+
+`python scripts/scenarios.py <chemin_du_depot>` lance `python -m shopify_consent <theme> --json` sur chaque scénario (ordre alphabétique) et affiche uniquement `<nom> OK` ou `<nom> ÉCHEC`, jamais une valeur attendue ou obtenue. Codes : 0 tous conformes ; 1 au moins un ÉCHEC ; 2 exécution impossible, avec un message qui dit lequel des cas s'applique : `secret SCENARIOS_TOKEN absent`, `dépôt de scénarios inaccessible`, `aucun scénario`, `<nom> : attendu.json manquant`, `<nom> : attendu.json invalide` (le 2 prime sur le 1, il n'est jamais vert dans ces cas).
+
+`python scripts/scenarios.py --cloner <url> <destination>` clone le dépôt (`git clone --depth 1`, `GIT_TERMINAL_PROMPT=0`) avec le secret `SCENARIOS_TOKEN` (lecture seule) : en-tête `Authorization: Basic` (`x-access-token:<jeton>` en base64) passé par l'environnement, jamais par la ligne de commande.
+
+Le job CI `scenarios-caches` (`.github/workflows/scenarios.yml`) clone le dépôt, lance les scénarios et est obligatoire : un scénario rouge bloque la version. Il n'y a pas de protection de branche GitHub : le blocage tient à la règle de méthode, pas à GitHub. Sur une `pull_request` venant d'un fork, GitHub ne fournit pas le secret : le job sort alors avec le code 2.
+
+Limite : l'accès au dépôt caché est une interdiction, pas une barrière technique. `.claude/settings.json` interdit à Claude Code de le cloner ou de le lire (règles `deny` sur Bash, Read, Grep, Glob et WebFetch) et un test vérifie ces règles, mais un autre outil, une commande non couverte par un motif ou un humain peuvent toujours le lire.
 
 ## Tests
 
@@ -130,6 +176,8 @@ Le contournement (`git commit --no-verify`) est interdit par `CLAUDE.md` et par 
 ### CI GitHub
 
 `.github/workflows/verifier.yml` (ubuntu-latest, Python 3.11, `fetch-depth: 0`, pytest et pytest-xdist) lance `python scripts/verifier.py` sur chaque `push` et `pull_request` : référence automatique et suite COMPLÈTE (tests `reseau` et `lent` inclus). Le hook local, lui, ne lance que les tests rapides ; la durée dépend fortement du poste (le coût vient du démarrage de Python pour chaque test de thème).
+
+Un second workflow, `.github/workflows/scenarios.yml` (job `scenarios-caches`), exécute les scénarios cachés : voir « Scénarios cachés ».
 
 Limites : les commits de fusion sont lus parent par parent, sans test dédié.
 
