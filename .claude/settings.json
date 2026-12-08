@@ -7,7 +7,16 @@
     ],
     "deny": [
       "Bash(git commit --no-verify:*)",
-      "Bash(git commit -n:*)"
+      "Bash(git commit -n:*)",
+      "Bash(git clone *analyseur-scenarios-caches*)",
+      "Bash(gh repo clone *analyseur-scenarios-caches*)",
+      "Bash(gh api *analyseur-scenarios-caches*)",
+      "Bash(gh repo view *analyseur-scenarios-caches*)",
+      "Bash(*analyseur-scenarios-caches*)",
+      "WebFetch(*analyseur-scenarios-caches*)",
+      "Read(**/analyseur-scenarios-caches*/**)",
+      "Grep(*analyseur-scenarios-caches*)",
+      "Glob(*analyseur-scenarios-caches*)"
     ]
   }
 }
