@@ -53,7 +53,7 @@ def test_W1_scenarios_conformes_ok_et_code_0():
 def test_W2_echec_affiche_le_nom_seul_et_code_1():
     code, out, err = lancer(FAUX / "echec")
     assert code == 1, (out, err)
-    assert out.split("\n") == ["un OK", "deux ÉCHEC", "trois ÉCHEC", ""]
+    assert out.split("\n") == ["deux ÉCHEC", "trois ÉCHEC", "un OK", ""]
     # ni valeur attendue, ni valeur obtenue, nulle part
     for interdit in ("Hotjar", "Meta Pixel", "non_conditionne", "layout", "fbq", "code_sortie", "attendu", "obtenu"):
         assert interdit not in out + err, interdit
