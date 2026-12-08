@@ -1,0 +1,15 @@
+{
+  "code_sortie": 1,
+  "trouvailles": [
+    {
+      "fichier": "layout/theme.liquid",
+      "traceur": "Hotjar",
+      "statut": "non_conditionne"
+    },
+    {
+      "fichier": "layout/theme.liquid",
+      "traceur": "GA4",
+      "statut": "non_conditionne"
+    }
+  ]
+}

@@ -37,6 +37,7 @@ def run_cli(path, *args):
 def pytest_configure(config):
     config.addinivalue_line("markers", "reseau: test nécessitant un accès réseau (pip install télécharge setuptools)")
     config.addinivalue_line("markers", "lent: test qui crée des dépôts git temporaires ou lance le hook (exclu par verifier.py --rapide)")
+    config.addinivalue_line("markers", "scenarios: tests de scripts/scenarios.py contre le faux dépôt de tests/fixtures/w_scenarios/")
 
 
 @pytest.fixture

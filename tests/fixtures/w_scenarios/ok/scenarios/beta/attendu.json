@@ -1,0 +1,20 @@
+{
+  "code_sortie": 1,
+  "trouvailles": [
+    {
+      "fichier": "layout/theme.liquid",
+      "traceur": "Contentsquare",
+      "statut": "conditionne"
+    },
+    {
+      "fichier": "layout/theme.liquid",
+      "traceur": "Meta Pixel",
+      "statut": "non_conditionne"
+    },
+    {
+      "fichier": "layout/theme.liquid",
+      "traceur": "Meta Pixel",
+      "statut": "non_conditionne"
+    }
+  ]
+}
