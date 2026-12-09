@@ -28,7 +28,7 @@ def check_blocks(text):
         name, rest = m.group(1), m.group(2)
         pos = m.end()
         if name == "liquid":
-            tags = _liquid_tag_lines(rest)
+            tags = _liquid_tag_lines(rest, _line(text, m.start()))
         else:
             tags = [name]
         for tag in tags:
@@ -54,12 +54,25 @@ def check_blocks(text):
         raise LiquidSyntaxError(f"bloc '{name}' ouvert ligne {line} jamais fermé")
 
 
-def _liquid_tag_lines(body):
+def _liquid_tag_lines(body, line):
+    """Tags d'une balise {% liquid %}, un par ligne (premier mot). Les zones `comment` … `endcomment`
+    (syntaxe sans {% %}, fermée dans la même balise) sont sautées ; non fermées : LiquidSyntaxError."""
     out = []
+    depth = 0
     for raw in body.splitlines():
         parts = raw.strip().split(None, 1)
-        if parts:
-            out.append(parts[0])
+        if not parts:
+            continue
+        tag = parts[0]
+        if tag == "comment":
+            depth += 1
+        elif depth:
+            if tag == "endcomment":
+                depth -= 1
+        else:
+            out.append(tag)
+    if depth:
+        raise LiquidSyntaxError(f"bloc 'comment' non fermé (ligne {line})")
     return out
 
 
