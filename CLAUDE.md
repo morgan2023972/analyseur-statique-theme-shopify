@@ -27,9 +27,10 @@ Analyseur statique de thème Shopify : signale les scripts tiers chargés sans c
 - Après ce commit, ne jamais modifier `tests/` ni `tests/fixtures/` ; si un test semble faux, s'arrêter et le signaler.
 - Compte rendu : hash des commits, `git diff --stat`, sortie de tests jamais reformulée.
 - Toute limite connue va dans « Limites connues » du README.
-- Avant tout compte rendu, lance `python scripts/verifier.py <commit_tests>`.
+- Ne jamais lancer scripts/verifier.py complet en local : se fier au hook rapide, puis suivre la CI avec `gh run watch` jusqu'au vert.
 - À partir de la V1.3, scripts/verifier.py et pyproject.toml sont protégés comme tests/ : ne les modifie qu'au commit de tests.
 - Un test qui compare une sortie fixe son encodage et ses fins de ligne.
 - La référence de verifier.py est toujours le dernier commit tests: de la version, jamais HEAD d'un commit d'implémentation.
 - Installe le hook avec `python scripts/installer_hook.py` avant de travailler.
 - Ne jamais contourner le hook (--no-verify interdit).
+- Un test ne suppose jamais un ordre que le critère ne fixe pas.

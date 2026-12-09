@@ -28,7 +28,10 @@ def check_blocks(text):
         name, rest = m.group(1), m.group(2)
         pos = m.end()
         if name == "liquid":
-            tags = _liquid_tag_lines(rest, _line(text, m.start()))
+            tags, _, open_idx = _scan_liquid_body(rest)
+            if open_idx is not None:
+                raise LiquidSyntaxError(
+                    f"bloc 'comment' non fermé (ligne {_line(text, m.start(2)) + open_idx})")
         else:
             tags = [name]
         for tag in tags:
@@ -54,30 +57,43 @@ def check_blocks(text):
         raise LiquidSyntaxError(f"bloc '{name}' ouvert ligne {line} jamais fermé")
 
 
-def _liquid_tag_lines(body, line):
-    """Tags d'une balise {% liquid %}, un par ligne (premier mot). Les zones `comment` … `endcomment`
-    (syntaxe sans {% %}, fermée dans la même balise) sont sautées ; non fermées : LiquidSyntaxError."""
-    out = []
-    depth = 0
-    for raw in body.splitlines():
+def _scan_liquid_body(body):
+    """Parcourt le corps d'une balise {% liquid %} (une instruction par ligne). Retourne
+    (tags vivants, plages (début, fin) des lignes comment … endcomment, bornes incluses,
+    index de la ligne `comment` la plus externe non fermée ou None). Index relatifs au corps."""
+    tags, ranges = [], []
+    depth, start = 0, None
+    for i, raw in enumerate(body.split("\n")):
         parts = raw.strip().split(None, 1)
         if not parts:
             continue
         tag = parts[0]
         if tag == "comment":
+            if depth == 0:
+                start = i
             depth += 1
         elif depth:
             if tag == "endcomment":
                 depth -= 1
+                if depth == 0:
+                    ranges.append((start, i))
         else:
-            out.append(tag)
-    if depth:
-        raise LiquidSyntaxError(f"bloc 'comment' non fermé (ligne {line})")
-    return out
+            tags.append(tag)
+    return tags, ranges, (start if depth else None)
 
 
 def mask_liquid_comments(text):
-    """Remplace par des espaces (offsets et sauts de ligne conservés) les zones comment/raw-comment."""
+    """Remplace par des espaces (offsets et sauts de ligne conservés) les zones comment/raw-comment,
+    y compris les comment … endcomment écrits dans une balise {% liquid %}."""
     def blank(m):
         return re.sub(r"[^\n]", " ", m.group(0))
-    return re.sub(r"\{%-?\s*comment\s*-?%\}.*?\{%-?\s*endcomment\s*-?%\}", blank, text, flags=re.S)
+    text = re.sub(r"\{%-?\s*comment\s*-?%\}.*?\{%-?\s*endcomment\s*-?%\}", blank, text, flags=re.S)
+
+    def blank_in_liquid(m):
+        body = m.group(2)
+        lines = body.split("\n")
+        for a, b in _scan_liquid_body(body)[1]:
+            for k in range(a, b + 1):
+                lines[k] = re.sub(r"[^\n]", " ", lines[k])
+        return m.group(0)[:m.start(2) - m.start()] + "\n".join(lines) + m.group(0)[m.end(2) - m.start():]
+    return TAG_RE.sub(lambda m: blank_in_liquid(m) if m.group(1) == "liquid" else m.group(0), text)
