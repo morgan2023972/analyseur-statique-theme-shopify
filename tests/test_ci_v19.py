@@ -74,7 +74,7 @@ def test_scenarios_yml_secret_seulement_pour_le_clonage():
     clone = etape(t, "--cloner")
     assert "SCENARIOS_TOKEN: ${{ secrets.SCENARIOS_TOKEN }}" in clone
     for e in etapes(t):
-        if e is not clone:
+        if e != clone:
             assert "SCENARIOS_TOKEN" not in e and "secrets." not in e
 
 
