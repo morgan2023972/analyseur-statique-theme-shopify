@@ -1,4 +1,4 @@
-# shopify-consent 
+# shopify-consent  
 
 Outil CLI qui lit les fichiers `.liquid` d'un thème Shopify (`layout/`, `sections/`, `snippets/`, `templates/`)
 et signale les scripts tiers chargés sans condition de consentement.
