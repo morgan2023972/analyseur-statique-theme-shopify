@@ -30,10 +30,10 @@ Statuts : `conditionne` / `non_conditionne`.
 
 1. `<script src>` vers un domaine non Shopify (hors `cdn.shopify.com`, `asset_url`, URL relatives, `shop.url`/`shop.domain`).
 2. Filtre `script_tag` appliqué à une URL littérale externe.
-3. Script inline sans `src` contenant `fbq(`, `gtag(`, `GTM-`, `ttq.`, `static.hotjar.com` (Hotjar), `clarity.ms/tag` (Clarity) `t.contentsquare.net` (Contentsquare) ou `s.pinimg.com/ct/core.js` (Pinterest). Pour ces quatre traceurs, la signature affichée est donc le domaine détecté dans le snippet officiel.
+3. Script inline sans `src` contenant `fbq(`, `gtag(`, `GTM-`, `ttq.`, `static.hotjar.com` (Hotjar), `clarity.ms/tag` (Clarity) `t.contentsquare.net` (Contentsquare) `s.pinimg.com/ct/core.js` (Pinterest) ou `bat.bing.com/bat.js` (Microsoft UET). Pour ces cinq traceurs, la signature affichée est donc le domaine détecté dans le snippet officiel.
 Une `src` relative au protocole (`//t.contentsquare.net/uxa/ID.js`) est traitée comme une URL `https:` ; la trouvaille garde la `src` telle qu'écrite.
 
-Traceurs nommés : GA4, GTM, Meta Pixel, TikTok, Hotjar, Clarity, Contentsquare, Pinterest. Un chargement `googletagmanager.com/gtm.js` dont l'`id` ne permet pas de conclure (id Liquid dynamique, préfixe `GT-`, `AW-`, `DC-`, id absent) : « Google (balise non identifiée) ». Tout autre domaine externe : « tiers non identifié ».
+Traceurs nommés : GA4, GTM, Meta Pixel, TikTok, Hotjar, Clarity, Contentsquare, Pinterest, Microsoft UET. Un chargement `googletagmanager.com/gtm.js` dont l'`id` ne permet pas de conclure (id Liquid dynamique, préfixe `GT-`, `AW-`, `DC-`, id absent) : « Google (balise non identifiée) ». Tout autre domaine externe : « tiers non identifié ».
 
 ### Sources officielles des traceurs
 
@@ -47,6 +47,7 @@ Traceurs nommés : GA4, GTM, Meta Pixel, TikTok, Hotjar, Clarity, Contentsquare,
 | Clarity | https://learn.microsoft.com/en-us/clarity/setup-and-installation/clarity-setup (date non affichée dans le corps de la page) |
 | Contentsquare | https://docs.contentsquare.com/en/web/ (Last updated Dec 3, 2026) |
 | Pinterest | https://help.pinterest.com/en/business/article/install-the-base-code (date non affichée) |
+| Microsoft UET | https://learn.microsoft.com/en-us/advertising/msa-help/hlp_ba_proc_uetv2addtag (mise à jour affichée : 2026-07-27) |
 
 Un test vérifie que chaque traceur de `SIGNATURES` a une URL https dans ce tableau ; seul Hotjar (liste `EXCEPTIONS_SOURCE` du test) peut porter la mention exacte « non publique (compte requis) » à la place.
 
@@ -58,7 +59,7 @@ Un script est **conditionné** si :
 
 ### Casse
 
-La casse est ignorée UNIQUEMENT pour les signatures de domaine (`static.hotjar.com`, `clarity.ms/tag`, `t.contentsquare.net`, `s.pinimg.com/ct/core.js`, domaines des `src`).
+La casse est ignorée UNIQUEMENT pour les signatures de domaine (`static.hotjar.com`, `clarity.ms/tag`, `t.contentsquare.net`, `s.pinimg.com/ct/core.js`, `bat.bing.com/bat.js`, domaines des `src`).
 Les signatures de code (`fbq(`, `gtag(`, `GTM-`, `ttq.`) sont sensibles à la casse : `gtm-banner` ne déclenche rien, `GTM-ABC123` oui.
 
 ### Comportements ratifiés
@@ -94,6 +95,7 @@ Le code 2 prime sur le code 1 ; les trouvailles restent affichées.
 - **GA4 et GTM : la documentation Google actuelle charge `gtm.js`.** La page Google de la ligne GA4 (mise à jour du 06/11/2026) montre un snippet unique qui charge `https://www.googletagmanager.com/gtm.js?id=TAG_ID`, y compris pour GA4. Pour une `src` ou un filtre `script_tag` `googletagmanager.com/gtm.js`, seul le paramètre `id` compte, quelle que soit sa position : `G-…` donne « GA4 », `GTM-…` donne « GTM » (préfixes sensibles à la casse ; un autre paramètre valant `G-…` est ignoré). Un `id` Liquid dynamique (`{{ … }}`), un autre préfixe (`GT-`, `AW-`, `DC-`) ou un `id` absent donnent « Google (balise non identifiée) ». Le chargement `googletagmanager.com/gtag/js` reste « GA4 ». Le snippet inline qui construit l'URL (`'…/gtm.js?id='+i`) est détecté par `GTM-` : « GTM ». L'`id` est lu dans l'URL telle qu'écrite : la balise réellement configurée côté Google (un conteneur GTM qui charge GA4, par exemple) n'est pas connaissable statiquement.
 - **TikTok et Clarity : snippet non publié sur la page.** Les pages officielles renvoient vers le tableau de bord de l'éditeur pour copier le code ; les domaines reconnus (`analytics.tiktok.com`, `clarity.ms/tag`) ne sont donc pas revérifiés sur une page publique.
 - **Pinterest.** Seul `s.pinimg.com/ct/core.js` est reconnu (source officielle : https://help.pinterest.com/en/business/article/install-the-base-code, date non affichée). L'appel inline `pintrk(` n'est pas retenu : un `pintrk('page')` sans le snippet de chargement dans le même bloc n'est pas détecté. Le pixel `<noscript>` (`ct.pinterest.com`) n'est pas analysé (hors `<script>`).
+- **Microsoft UET.** Seul `bat.bing.com/bat.js` est reconnu (source officielle : https://learn.microsoft.com/en-us/advertising/msa-help/hlp_ba_proc_uetv2addtag, mise à jour affichée 2026-07-27). Les appels inline `uetq` / `new UET(` ne sont pas retenus : un `window.uetq.push(...)` sans le snippet de chargement dans le même bloc n'est pas détecté. UET chargé via un gestionnaire de balises n'est pas vu.
 - **Chargements par `createElement`.** Ils ne sont détectés que si le domaine d'un traceur connu apparaît dans le bloc `<script>` : un script créé dynamiquement vers un domaine inconnu n'est pas vu.
 - Hors périmètre : `createElement('script')` (voir ci-dessus), app blocks, `assets/*.js`, `script_tag` appliqué à une variable, réseau.
 - **`comment … endcomment` dans `{% liquid %}`.** Cette syntaxe (sans `{% %}`, fermée dans la même balise) est reconnue par le contrôle des blocs, et son contenu est masqué pour la détection comme celui de `{% comment %}` : un domaine de traceur écrit dans ce commentaire n'est pas signalé. Le commentaire se lit ligne par ligne (premier mot `comment` / `endcomment`, imbrication comptée). Non fermé dans la balise, le fichier est non analysé, avec la ligne du `comment` ouvrant.
