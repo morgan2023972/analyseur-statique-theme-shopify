@@ -30,10 +30,10 @@ Statuts : `conditionne` / `non_conditionne`.
 
 1. `<script src>` vers un domaine non Shopify (hors `cdn.shopify.com`, `asset_url`, URL relatives, `shop.url`/`shop.domain`).
 2. Filtre `script_tag` appliqué à une URL littérale externe.
-3. Script inline sans `src` contenant `fbq(`, `gtag(`, `GTM-`, `ttq.`, `static.hotjar.com` (Hotjar), `clarity.ms/tag` (Clarity) `t.contentsquare.net` (Contentsquare) `s.pinimg.com/ct/core.js` (Pinterest) ou `bat.bing.com/bat.js` (Microsoft UET). Pour ces cinq traceurs, la signature affichée est donc le domaine détecté dans le snippet officiel.
+3. Script inline sans `src` contenant `fbq(`, `gtag(`, `GTM-`, `ttq.`, `static.hotjar.com` (Hotjar), `clarity.ms/tag` (Clarity) `t.contentsquare.net` (Contentsquare) `s.pinimg.com/ct/core.js` (Pinterest) `bat.bing.com/bat.js` (Microsoft UET) ou `sc-static.net/scevent.min.js` (Snapchat Pixel). Pour ces six traceurs, la signature affichée est donc le domaine détecté dans le snippet officiel.
 Une `src` relative au protocole (`//t.contentsquare.net/uxa/ID.js`) est traitée comme une URL `https:` ; la trouvaille garde la `src` telle qu'écrite.
 
-Traceurs nommés : GA4, GTM, Meta Pixel, TikTok, Hotjar, Clarity, Contentsquare, Pinterest, Microsoft UET. Un chargement `googletagmanager.com/gtm.js` dont l'`id` ne permet pas de conclure (id Liquid dynamique, préfixe `GT-`, `AW-`, `DC-`, id absent) : « Google (balise non identifiée) ». Tout autre domaine externe : « tiers non identifié ».
+Traceurs nommés : GA4, GTM, Meta Pixel, TikTok, Hotjar, Clarity, Contentsquare, Pinterest, Microsoft UET, Snapchat Pixel. Un chargement `googletagmanager.com/gtm.js` dont l'`id` ne permet pas de conclure (id Liquid dynamique, préfixe `GT-`, `AW-`, `DC-`, id absent) : « Google (balise non identifiée) ». Tout autre domaine externe : « tiers non identifié ».
 
 ### Sources officielles des traceurs
 
@@ -48,6 +48,7 @@ Traceurs nommés : GA4, GTM, Meta Pixel, TikTok, Hotjar, Clarity, Contentsquare,
 | Contentsquare | https://docs.contentsquare.com/en/web/ (Last updated Dec 3, 2026) |
 | Pinterest | https://help.pinterest.com/en/business/article/install-the-base-code (date non affichée) |
 | Microsoft UET | https://learn.microsoft.com/en-us/advertising/msa-help/hlp_ba_proc_uetv2addtag (mise à jour affichée : 2026-07-27) |
+| Snapchat Pixel | https://developers.snap.com/marketing-api/Ads-API/snap-pixel (date non affichée) |
 
 Un test vérifie que chaque traceur de `SIGNATURES` a une URL https dans ce tableau ; seul Hotjar (liste `EXCEPTIONS_SOURCE` du test) peut porter la mention exacte « non publique (compte requis) » à la place.
 
@@ -96,6 +97,7 @@ Le code 2 prime sur le code 1 ; les trouvailles restent affichées.
 - **TikTok et Clarity : snippet non publié sur la page.** Les pages officielles renvoient vers le tableau de bord de l'éditeur pour copier le code ; les domaines reconnus (`analytics.tiktok.com`, `clarity.ms/tag`) ne sont donc pas revérifiés sur une page publique.
 - **Pinterest.** Seul `s.pinimg.com/ct/core.js` est reconnu (source officielle : https://help.pinterest.com/en/business/article/install-the-base-code, date non affichée). L'appel inline `pintrk(` n'est pas retenu : un `pintrk('page')` sans le snippet de chargement dans le même bloc n'est pas détecté. Le pixel `<noscript>` (`ct.pinterest.com`) n'est pas analysé (hors `<script>`).
 - **Microsoft UET.** Seul `bat.bing.com/bat.js` est reconnu (source officielle : https://learn.microsoft.com/en-us/advertising/msa-help/hlp_ba_proc_uetv2addtag, mise à jour affichée 2026-07-27). Les appels inline `uetq` / `new UET(` ne sont pas retenus : un `window.uetq.push(...)` sans le snippet de chargement dans le même bloc n'est pas détecté. UET chargé via un gestionnaire de balises n'est pas vu.
+- **Snapchat Pixel.** Seul `sc-static.net/scevent.min.js` est reconnu (source officielle : https://developers.snap.com/marketing-api/Ads-API/snap-pixel, exemple de réponse d'API `pixel_javascript`, date non affichée). L'appel inline `snaptr(` n'est pas retenu : un `snaptr('track', …)` sans le snippet de chargement dans le même bloc n'est pas détecté. Snap Pixel chargé via un gestionnaire de balises n'est pas vu.
 - **Chargements par `createElement`.** Ils ne sont détectés que si le domaine d'un traceur connu apparaît dans le bloc `<script>` : un script créé dynamiquement vers un domaine inconnu n'est pas vu.
 - Hors périmètre : `createElement('script')` (voir ci-dessus), app blocks, `assets/*.js`, `script_tag` appliqué à une variable, réseau.
 - **`comment … endcomment` dans `{% liquid %}`.** Cette syntaxe (sans `{% %}`, fermée dans la même balise) est reconnue par le contrôle des blocs, et son contenu est masqué pour la détection comme celui de `{% comment %}` : un domaine de traceur écrit dans ce commentaire n'est pas signalé. Le commentaire se lit ligne par ligne (premier mot `comment` / `endcomment`, imbrication comptée). Non fermé dans la balise, le fichier est non analysé, avec la ligne du `comment` ouvrant.

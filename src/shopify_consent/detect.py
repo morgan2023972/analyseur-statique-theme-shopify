@@ -28,6 +28,7 @@ SIGNATURES = (
     ("Contentsquare", "t.contentsquare.net", True),
     ("Pinterest", "s.pinimg.com/ct/core.js", True),
     ("Microsoft UET", "bat.bing.com/bat.js", True),
+    ("Snapchat Pixel", "sc-static.net/scevent.min.js", True),
 )
 
 SHOPIFY_HOSTS = ("cdn.shopify.com", "shopify.com")
@@ -67,6 +68,8 @@ def tracker_for_url(url):
         return "Pinterest"
     if "bat.bing.com/bat.js" in u:
         return "Microsoft UET"
+    if "sc-static.net/scevent.min.js" in u:
+        return "Snapchat Pixel"
     return INCONNU
 
 
