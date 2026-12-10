@@ -1,0 +1,32 @@
+name: reseau-externe
+
+# Tests sur de vraies pages web (marqueur reseau_externe). Hors check requis : le check « verifier » reste
+# déterministe, sans réseau externe. Un échec ici signale qu'une page officielle a changé, il ne bloque rien.
+
+on:
+  push:
+    branches: [master]
+  schedule:
+    - cron: "17 5 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  reseau-externe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.11"
+      - name: Installer pytest
+        run: pip install pytest
+      - name: Tests sur les vraies pages
+        env:
+          RESEAU_EXTERNE: "1"
+        run: python -m pytest -m reseau_externe -v

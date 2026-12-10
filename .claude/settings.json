@@ -3,7 +3,8 @@
   "permissions": {
     "allow": [
       "WebSearch",
-      "WebFetch"
+      "WebFetch",
+      "Bash(python scripts/lire_page.py:*)"
     ],
     "deny": [
       "Bash(git commit --no-verify:*)",

@@ -18,7 +18,9 @@ Recette autonome. Ne pose AUCUNE question à l'utilisateur : toute ambiguïté s
 ## 1. Source officielle (obligatoire)
 - Si l'issue ou la demande donne une URL, la lire ; sans URL fournie, chercher soi-même la page officielle qui contient le snippet : `WebSearch` (nom de l'éditeur + « install pixel/tag/snippet »), puis `WebFetch` sur les pages du domaine de l'éditeur. Noter chaque URL essayée.
 - Trouver la documentation d'installation sur le domaine de l'éditeur lui-même (son site ou son centre d'aide). Les guides tiers (blogs, agences, forums, Stack Overflow, intégrateurs, annuaires) sont INTERDITS comme source.
-- Lire la page avec WebFetch. Relever : l'URL, la date affichée sur la page (« mis à jour le… » ; à défaut écrire « date non affichée », jamais la date du jour) et le snippet d'installation copié tel quel, sans reformatage.
+- WebFetch ne sert qu'à chercher (trouver la bonne page) : il résume, il ne donne jamais le texte exact. Pour lire une page, lancer `python scripts/lire_page.py <url>` : sa sortie est le texte exact de la page (code 2 : URL refusée, 404, délai dépassé, page sans texte ; ce code 2 compte comme une page essayée).
+- Si la page montre le snippet comme une chaîne JSON échappée (exemple de réponse d'API), lancer `python scripts/lire_page.py <url> --chaine-json <clé>` : l'outil décode lui-même la chaîne, ne la décode pas à la main.
+- Relever : l'URL, la date affichée sur la page (« mis à jour le… » ; à défaut écrire « date non affichée », jamais la date du jour) et le snippet d'installation, recopié depuis la sortie de `lire_page.py` telle quelle : jamais retapé, reformaté ni complété de mémoire.
 - Ne conclure « pas de source officielle » qu'après avoir essayé au moins 3 pages différentes (introuvable, derrière login, snippet absent, page illisible). Alors S'ARRÊTER : ne créer aucun fichier, ne rien commiter, rendre le compte rendu « pas de source officielle » avec toutes les URL essayées (toutes les URL essayées, même celles qui échouent). En CI, ce compte rendu est le commentaire de l'issue, suivi du label `bloqué`.
 
 ## 2. Signatures

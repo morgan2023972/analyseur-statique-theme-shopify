@@ -19,17 +19,20 @@ jobs:
       pull-requests: write
       id-token: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
         with:
           fetch-depth: 0
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v6
         with:
           python-version: "3.11"
       - name: Installer pytest et pytest-xdist
         run: pip install pytest pytest-xdist
       - name: Installer le hook
         run: python scripts/installer_hook.py
+      - name: Début du run (horodatage pour le bilan)
+        run: echo "DEBUT_RUN=$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$GITHUB_ENV"
       - uses: anthropics/claude-code-action@v1
+        id: claude
         with:
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           label_trigger: factory
@@ -42,8 +45,16 @@ jobs:
             Le workflow a déjà installé le hook : ne lance pas `python scripts/installer_hook.py` (déjà fait).
 
             Source officielle : si l'issue ne fournit pas d'URL, cherche toi-même la page officielle de l'éditeur
-            qui contient le snippet (WebSearch puis WebFetch). Ne conclus à l'échec qu'après avoir essayé
-            au moins 3 pages différentes ; ton commentaire d'échec liste toutes les URL essayées.
+            qui contient le snippet (WebSearch puis WebFetch). WebFetch ne sert qu'à chercher : il résume les pages
+            et ne donne jamais le texte exact.
+            Pour lire une page, lance `python scripts/lire_page.py <url>` : sa sortie est le texte exact de la page.
+            Si la page montre le snippet comme une chaîne JSON échappée (exemple de réponse d'API), lance
+            `python scripts/lire_page.py <url> --chaine-json <clé>` : l'outil décode lui-même la chaîne, tu ne la décodes pas.
+            Le snippet que tu écris dans les fixtures est la sortie de lire_page.py recopiée telle quelle :
+            ni retapé, ni reformaté, ni complété de mémoire.
+            Un code 2 de lire_page.py (URL refusée, 404, délai dépassé, page sans texte) compte comme une page essayée.
+            Ne conclus à l'échec qu'après avoir essayé au moins 3 pages différentes ; ton commentaire d'échec liste
+            toutes les URL essayées.
 
             Branche : crée `factory/issue-${{ github.event.issue.number }}` depuis master et pousse uniquement
             cette branche (`git push origin factory/issue-${{ github.event.issue.number }}`), jamais sur master.
@@ -60,7 +71,127 @@ jobs:
             n'ouvre aucune PR et ne pousse rien. Commente l'issue avec la raison et toutes les URL essayées
             (`gh issue comment ${{ github.event.issue.number }} --body ...`),
             puis pose le label bloqué (`gh issue edit ${{ github.event.issue.number }} --add-label bloqué`).
+
+            Tu ne termines jamais en silence : soit une PR ouverte, soit un commentaire suivi du label bloqué.
+            Sinon l'étape finale du workflow commente l'issue, pose bloqué et met le run en rouge.
           claude_args: |
             --permission-mode default
-            --allowedTools "Read,Glob,Grep,Edit,Write,WebFetch,WebSearch,Skill,Bash(git status:*),Bash(git add:*),Bash(git commit:*),Bash(git log:*),Bash(git diff:*),Bash(git checkout -b factory/issue-${{ github.event.issue.number }}),Bash(git push origin factory/issue-${{ github.event.issue.number }}),Bash(python -m pytest:*),Bash(gh issue view:*),Bash(gh pr create:*),Bash(gh pr merge --auto --rebase factory/issue-${{ github.event.issue.number }}),Bash(gh issue comment:*),Bash(gh issue edit:*)"
+            --allowedTools "Read,Glob,Grep,Edit,Write,WebFetch,WebSearch,Skill,Bash(git status:*),Bash(git add:*),Bash(git commit:*),Bash(git log:*),Bash(git diff:*),Bash(git checkout -b factory/issue-${{ github.event.issue.number }}),Bash(git push origin factory/issue-${{ github.event.issue.number }}),Bash(python -m pytest:*),Bash(gh issue view:*),Bash(gh pr create:*),Bash(gh pr merge --auto --rebase factory/issue-${{ github.event.issue.number }}),Bash(gh issue comment:*),Bash(gh issue edit:*),Bash(python scripts/lire_page.py:*)"
             --disallowedTools "Edit(.github/**),Write(.github/**),Edit(scripts/**),Write(scripts/**),Edit(.claude/**),Write(.claude/**),Bash(git commit --no-verify:*),Bash(git commit -n:*),Bash(git push --force:*),Bash(git push -f:*),Bash(git push origin master:*),Bash(git push origin HEAD:master:*)"
+      - name: Trace de l'agent (secrets masqués)
+        if: always()
+        env:
+          EXECUTION_FILE: ${{ steps.claude.outputs.execution_file }}
+          CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/trace"
+          SOURCE="${EXECUTION_FILE:-$RUNNER_TEMP/claude-execution-output.json}"
+          python3 -I - "$SOURCE" "$RUNNER_TEMP/trace/trace-agent.json" <<'PY'
+          import os
+          import re
+          import sys
+
+          MOTIFS = [
+              r"gh[pousr]_[A-Za-z0-9]{20,}",
+              r"github_pat_[A-Za-z0-9_]{20,}",
+              r"sk-ant-[A-Za-z0-9_-]{10,}",
+              r"eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{5,}",
+              r"(?i:bearer)\s+[A-Za-z0-9._~+/=-]{16,}",
+          ]
+          source, destination = sys.argv[1], sys.argv[2]
+          try:
+              with open(source, "rb") as f:
+                  texte = f.read().decode("utf-8", errors="replace")
+          except OSError:
+              texte = "trace absente : le fichier d'exécution de l'agent n'existe pas\n"
+          for nom in ("CLAUDE_CODE_OAUTH_TOKEN", "GH_TOKEN"):
+              valeur = os.environ.get(nom, "")
+              if len(valeur) >= 8:
+                  texte = texte.replace(valeur, "***")
+          for motif in MOTIFS:
+              texte = re.sub(motif, "***", texte)
+          with open(destination, "wb") as f:
+              f.write(texte.encode("utf-8"))
+          PY
+      - uses: actions/upload-artifact@v5
+        if: always()
+        with:
+          name: trace-agent-issue-${{ github.event.issue.number }}-run-${{ github.run_id }}
+          path: ${{ runner.temp }}/trace/
+          retention-days: 7
+          if-no-files-found: warn
+      - name: Bilan (l'usine ne finit jamais en silence)
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          OWNER: ${{ github.repository_owner }}
+          ISSUE: ${{ github.event.issue.number }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          D="$RUNNER_TEMP"
+          gh api --paginate "repos/$REPO/issues/$ISSUE/events" --jq '.[] | select(.event == "labeled" or .event == "unlabeled") | [.event, .label.name, .created_at] | @tsv' > "$D/evenements.tsv"
+          gh api --paginate "repos/$REPO/issues/$ISSUE/comments" --jq '.[] | [.user.login, .created_at] | @tsv' > "$D/commentaires.tsv"
+          gh api --paginate "repos/$REPO/pulls?state=all&head=$OWNER:factory/issue-$ISSUE" --jq '.[] | [.head.ref, (.head.repo.full_name // ""), .created_at, (.number | tostring)] | @tsv' > "$D/prs.tsv"
+          python3 -I - "$D/evenements.tsv" "$D/commentaires.tsv" "$D/prs.tsv" > "$D/bilan.txt" <<'PY'
+          import os
+          import sys
+          from datetime import datetime
+
+          sys.stdout.reconfigure(encoding="utf-8")
+
+
+          def lire(chemin, colonnes):
+              with open(chemin, encoding="utf-8", newline="") as f:
+                  lignes = [l.split("\t") for l in f.read().splitlines()]
+              if any(len(l) != colonnes for l in lignes):
+                  raise ValueError(f"{chemin} : {colonnes} colonnes attendues")
+              return lignes
+
+
+          def instant(texte):
+              return datetime.fromisoformat(texte)
+
+
+          try:
+              issue = os.environ["ISSUE"]
+              depot = os.environ["REPO"].lower()
+              debut = instant(os.environ["DEBUT_RUN"])
+              evenements = [(e, nom, instant(c)) for e, nom, c in lire(sys.argv[1], 3)]
+              commentaires = [(login, instant(c)) for login, c in lire(sys.argv[2], 2)]
+              prs = [(ref, source.lower(), instant(c)) for ref, source, c, _ in lire(sys.argv[3], 4)]
+          except (KeyError, ValueError, OSError) as e:
+              print(f"données du bilan illisibles : {e}")
+              sys.exit(1)
+
+          posees = [c for e, nom, c in evenements if e == "labeled" and nom == "factory" and c <= debut]
+          if not posees:
+              print("label factory de ce run introuvable : impossible de dater le run")
+              sys.exit(1)
+          depart = max(posees)  # le label factory de ce run : le dernier posé avant le début du run
+
+          if any(ref == f"factory/issue-{issue}" and source == depot and c > depart for ref, source, c in prs):
+              print(f"PR factory/issue-{issue} ouverte par ce run")
+              sys.exit(0)
+
+          etat_bloque = [e for e, nom, c in evenements if nom == "bloqué" and c > depart]
+          bloque = bool(etat_bloque) and etat_bloque[-1] == "labeled"
+          commente = any(login == "claude[bot]" and c > depart for login, c in commentaires)
+          if bloque and commente:
+              print("issue bloquée avec un commentaire de claude[bot]")
+              sys.exit(0)
+
+          print(f"ni PR factory/issue-{issue} de ce run, ni label bloqué accompagné d'un commentaire de claude[bot] "
+                f"(bloqué posé : {'oui' if bloque else 'non'}, commentaire : {'oui' if commente else 'non'}).")
+          sys.exit(3)
+          PY
+          code=$?
+          cat "$D/bilan.txt"
+          if [ "$code" -eq 0 ]; then
+            exit 0
+          fi
+          printf 'Usine : fin sans résultat.\n\n%s\n\nRun : %s\n' "$(cat "$D/bilan.txt")" "$RUN_URL" > "$D/commentaire.md"
+          gh issue comment "$ISSUE" --repo "$REPO" --body-file "$D/commentaire.md"
+          gh issue edit "$ISSUE" --repo "$REPO" --add-label bloqué
+          exit 1
