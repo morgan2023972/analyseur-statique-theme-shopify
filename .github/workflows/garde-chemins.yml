@@ -1,0 +1,85 @@
+name: garde-chemins
+
+# pull_request_target : ce workflow est toujours lu depuis la base (master), jamais depuis la branche de la PR.
+# Il ne récupère aucun code de la PR : les noms de fichiers viennent de l'API.
+
+on:
+  pull_request_target:
+    branches: [master]
+    types: [opened, synchronize, reopened, edited]
+
+permissions:
+  contents: read
+  pull-requests: read
+
+jobs:
+  garde-chemins:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Liste blanche des chemins de la PR (tests/, src/, README.md)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          gh api --paginate "repos/$REPO/pulls/$PR/files" --jq '.[] | [.filename, (.previous_filename // "")] | @tsv' > "$RUNNER_TEMP/fichiers.tsv"
+          ATTENDUS="$(gh api "repos/$REPO/pulls/$PR" --jq '.changed_files')"
+          ACTUEL="$(gh api "repos/$REPO/pulls/$PR" --jq '.head.sha')"
+          if [ "$ACTUEL" != "$HEAD_SHA" ]; then
+            echo "La PR a changé pendant le contrôle ($HEAD_SHA puis $ACTUEL) : rouge, un nouveau contrôle suit."
+            exit 1
+          fi
+          export ATTENDUS
+          python3 -I - "$RUNNER_TEMP/fichiers.tsv" <<'PY'
+          import os
+          import posixpath
+          import sys
+
+          PREFIXES = ("tests/", "src/")
+          EXACTS = ("README.md",)
+
+          sys.stdout.reconfigure(encoding="utf-8")
+
+
+          def autorise(chemin):
+              if posixpath.normpath(chemin) != chemin:
+                  return False
+              return chemin in EXACTS or chemin.startswith(PREFIXES)
+
+
+          try:
+              attendus = int(os.environ["ATTENDUS"])
+          except (KeyError, ValueError):
+              print("nombre de fichiers attendu (changed_files) absent ou illisible")
+              sys.exit(1)
+
+          with open(sys.argv[1], encoding="utf-8", newline="") as f:
+              lignes = f.read().splitlines()
+
+          if not lignes:
+              print("aucun fichier listé : rouge")
+              sys.exit(1)
+          if len(lignes) != attendus:
+              print(f"{len(lignes)} fichiers listés, {attendus} attendus (liste tronquée ?) : rouge")
+              sys.exit(1)
+
+          fautifs = []
+          for ligne in lignes:
+              champs = ligne.split("\t")
+              if len(champs) != 2:
+                  fautifs.append(ligne)
+                  continue
+              courant, ancien = champs
+              for chemin in (courant, ancien):
+                  if chemin and not autorise(chemin):
+                      fautifs.append(chemin)
+
+          if fautifs:
+              print("chemins hors liste blanche (tests/, src/, README.md) :")
+              for chemin in sorted(set(fautifs)):
+                  print(chemin)
+              sys.exit(1)
+          print(f"{len(lignes)} fichiers, tous dans la liste blanche")
+          PY

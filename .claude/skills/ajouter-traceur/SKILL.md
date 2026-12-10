@@ -10,15 +10,16 @@ Recette autonome. Ne pose AUCUNE question à l'utilisateur : toute ambiguïté s
 `<Traceur>` = nom d'affichage ; `<nom>` = slug minuscule sans espace (`contentsquare`).
 
 ## 0. Préparation
-- `python scripts/installer_hook.py`.
+- `python scripts/installer_hook.py`, SAUF si la variable d'environnement `GITHUB_ACTIONS` vaut `true` (CI de l'usine) : le workflow a déjà installé le hook, ne pas relancer `installer_hook`.
 - `git status` doit être propre ; sinon s'arrêter et le signaler (le hook refuse un arbre sale).
 - Lire `src/shopify_consent/detect.py` (`SIGNATURES`, `tracker_for_url`, `PRIVACY_CALLS`) et `tests/test_acceptance_v13.py` + `tests/fixtures/k1_inline` à `k4_src_majuscules` : ce sont les modèles.
 - Si `<Traceur>` figure déjà dans `SIGNATURES` ou dans `tracker_for_url`, S'ARRÊTER sans rien créer ni commiter : compte rendu « déjà détecté » (avec la ligne trouvée).
 
 ## 1. Source officielle (obligatoire)
+- Si l'issue ou la demande donne une URL, la lire ; sans URL fournie, chercher soi-même la page officielle qui contient le snippet : `WebSearch` (nom de l'éditeur + « install pixel/tag/snippet »), puis `WebFetch` sur les pages du domaine de l'éditeur. Noter chaque URL essayée.
 - Trouver la documentation d'installation sur le domaine de l'éditeur lui-même (son site ou son centre d'aide). Les guides tiers (blogs, agences, forums, Stack Overflow, intégrateurs, annuaires) sont INTERDITS comme source.
 - Lire la page avec WebFetch. Relever : l'URL, la date affichée sur la page (« mis à jour le… » ; à défaut écrire « date non affichée », jamais la date du jour) et le snippet d'installation copié tel quel, sans reformatage.
-- Sans source officielle lisible (introuvable, derrière login, snippet absent, page illisible) : S'ARRÊTER. Ne créer aucun fichier, ne rien commiter. Rendre le compte rendu « pas de source officielle » avec la liste des URL essayées.
+- Ne conclure « pas de source officielle » qu'après avoir essayé au moins 3 pages différentes (introuvable, derrière login, snippet absent, page illisible). Alors S'ARRÊTER : ne créer aucun fichier, ne rien commiter, rendre le compte rendu « pas de source officielle » avec toutes les URL essayées (toutes les URL essayées, même celles qui échouent). En CI, ce compte rendu est le commentaire de l'issue, suivi du label `bloqué`.
 
 ## 2. Signatures
 Deux sources de détection dans `detect.py`, à décider séparément :
@@ -58,4 +59,4 @@ Puis :
 2. Signatures retenues et pourquoi (une ligne chacune), plus les ambiguïtés tranchées.
 3. Hash des deux commits (`tests: ajouter …`, `feat: traceur …`).
 4. Tests rouges après le commit `tests:` : la sortie pytest brute que le hook a ajoutée au message du commit (`git log -1 --format=%B <hash>`), non reformulée.
-5. Sortie complète de `python scripts/verifier.py <hash du commit tests: ajouter …>` (code attendu 0), non reformulée.
+5. Sortie complète de `python scripts/verifier.py <hash du commit tests: ajouter …>` (code attendu 0), non reformulée. Sauf si `GITHUB_ACTIONS` vaut `true` : en CI, ne pas lancer verifier.py complet (la CI de la PR le lance) ; écrire « CI de la PR » à la place.

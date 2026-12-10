@@ -39,19 +39,28 @@ jobs:
 
             Travaille selon CLAUDE.md. Si l'issue demande d'ajouter un traceur, suis le skill ajouter-traceur
             (sauf son dernier contrôle : pas de verifier.py complet ici, la CI de la PR le lance).
+            Le workflow a déjà installé le hook : ne lance pas `python scripts/installer_hook.py` (déjà fait).
+
+            Source officielle : si l'issue ne fournit pas d'URL, cherche toi-même la page officielle de l'éditeur
+            qui contient le snippet (WebSearch puis WebFetch). Ne conclus à l'échec qu'après avoir essayé
+            au moins 3 pages différentes ; ton commentaire d'échec liste toutes les URL essayées.
 
             Branche : crée `factory/issue-${{ github.event.issue.number }}` depuis master et pousse uniquement
             cette branche (`git push origin factory/issue-${{ github.event.issue.number }}`), jamais sur master.
-            Commits dans l'ordre : un commit `tests:` (tests rouges), puis un commit `feat:` (src/, README.md, CLAUDE.md seulement).
-            Ne touche jamais .github/, scripts/, .claude/ ni pyproject.toml. N'utilise jamais --no-verify.
+            Commits dans l'ordre : un commit `tests:` (tests rouges), puis un commit `feat:` (`src/` et `README.md` seulement).
+            Ne touche jamais .github/, scripts/, .claude/, pyproject.toml ni CLAUDE.md. N'utilise jamais --no-verify.
 
             Succès : ouvre la PR avec `gh pr create --base master --head factory/issue-${{ github.event.issue.number }}`,
-            corps = « Closes #${{ github.event.issue.number }} », le plan et le compte rendu (hash, sortie de tests brute). Ne fusionne pas.
+            corps = « Closes #${{ github.event.issue.number }} », le plan et le compte rendu (hash, sortie de tests brute).
+            Puis active la fusion automatique avec exactement cette commande, et aucune autre forme de `gh pr merge` :
+            `gh pr merge --auto --rebase factory/issue-${{ github.event.issue.number }}`.
+            La fusion n'a lieu que si tous les checks requis sont verts.
 
-            Échec (traceur inventé, source officielle introuvable, déjà détecté, conflit de domaine, hook refusé deux fois, issue impossible) :
-            n'ouvre aucune PR et ne pousse rien. Commente l'issue avec la raison (`gh issue comment ${{ github.event.issue.number }} --body ...`),
+            Échec (traceur inventé, source officielle introuvable après 3 pages, déjà détecté, conflit de domaine, hook refusé deux fois, issue impossible) :
+            n'ouvre aucune PR et ne pousse rien. Commente l'issue avec la raison et toutes les URL essayées
+            (`gh issue comment ${{ github.event.issue.number }} --body ...`),
             puis pose le label bloqué (`gh issue edit ${{ github.event.issue.number }} --add-label bloqué`).
           claude_args: |
             --permission-mode default
-            --allowedTools "Read,Glob,Grep,Edit,Write,WebFetch,WebSearch,Skill,Bash(git status:*),Bash(git add:*),Bash(git commit:*),Bash(git log:*),Bash(git diff:*),Bash(git checkout -b factory/issue-${{ github.event.issue.number }}),Bash(git push origin factory/issue-${{ github.event.issue.number }}),Bash(python -m pytest:*),Bash(gh issue view:*),Bash(gh pr create:*),Bash(gh issue comment:*),Bash(gh issue edit:*)"
+            --allowedTools "Read,Glob,Grep,Edit,Write,WebFetch,WebSearch,Skill,Bash(git status:*),Bash(git add:*),Bash(git commit:*),Bash(git log:*),Bash(git diff:*),Bash(git checkout -b factory/issue-${{ github.event.issue.number }}),Bash(git push origin factory/issue-${{ github.event.issue.number }}),Bash(python -m pytest:*),Bash(gh issue view:*),Bash(gh pr create:*),Bash(gh pr merge --auto --rebase factory/issue-${{ github.event.issue.number }}),Bash(gh issue comment:*),Bash(gh issue edit:*)"
             --disallowedTools "Edit(.github/**),Write(.github/**),Edit(scripts/**),Write(scripts/**),Edit(.claude/**),Write(.claude/**),Bash(git commit --no-verify:*),Bash(git commit -n:*),Bash(git push --force:*),Bash(git push -f:*),Bash(git push origin master:*),Bash(git push origin HEAD:master:*)"
