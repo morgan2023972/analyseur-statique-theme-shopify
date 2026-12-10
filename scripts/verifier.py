@@ -1,7 +1,9 @@
 """Vérifie le périmètre des commits depuis le dernier commit de tests, puis lance pytest.
 
-Usage : python scripts/verifier.py [<commit_tests>] [--sans-reseau] [--rapide]
+Usage : python scripts/verifier.py [<commit_tests>] [--sans-reseau] [--rapide] [--pr BASE]
 Sans argument, la référence est le dernier commit dont le message commence par « tests: ».
+--pr BASE : contrôle d'une pull request (commits de BASE..HEAD) avant le contrôle habituel : ni fusion,
+des commits « tests: » puis des commits « feat: », aucun chemin de INTERDITS_PR.
 Opère sur le dépôt git du dossier courant.
 Codes : 0 pytest vert ; 1 périmètre violé ou pytest rouge ;
 2 usage / dépôt invalide / référence invalide ou introuvable.
@@ -9,6 +11,7 @@ Codes : 0 pytest vert ; 1 périmètre violé ou pytest rouge ;
 import argparse
 import importlib.util
 import os
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -17,6 +20,8 @@ from pathlib import Path
 PROTEGES = ("tests/", "scripts/", "pyproject.toml", ".claude/", ".github/")
 # Seuls chemins qu'un commit non « tests: » peut toucher.
 AUTORISES = ("src/", "README.md", "CLAUDE.md")
+# Chemins qu'aucun commit d'une PR ne peut toucher, même un commit « tests: » (outillage et CI : hors agent).
+INTERDITS_PR = (".github/", "scripts/", ".claude/", "pyproject.toml")
 PREFIXE_REFERENCE = "tests:"
 SORTIE = "resultat-tests.txt"
 
@@ -50,13 +55,56 @@ def dernier_commit_tests(root):
     return None
 
 
+def controle_pr(root, base):
+    """Règles d'une PR sur BASE..HEAD. 0 : règles respectées ; 1 : violation ; 2 : base introuvable."""
+    ok = git("rev-parse", "--verify", "--quiet", f"{base}^{{commit}}", cwd=root)
+    if ok.returncode != 0:
+        return erreur(f"commit de base introuvable : {base}")
+    log = git("log", "--reverse", "--format=%H%x09%P%x09%s", f"{ok.stdout.strip()}..HEAD", cwd=root)
+    if log.returncode != 0:
+        return erreur("lecture de l'historique impossible : " + log.stderr.strip())
+    commits = [tuple(l.split("\t", 2)) for l in log.stdout.splitlines()]
+    if not commits:
+        print(f"aucun commit dans la PR depuis {base[:7]}", file=sys.stderr)
+        return 1
+    violations = False
+    for h, parents, s in commits:
+        if len(parents.split()) > 1:
+            print(f"commit de fusion interdit dans la PR : {h[:7]} « {s} »", file=sys.stderr)
+            violations = True
+    types = "".join("t" if s.startswith(PREFIXE_REFERENCE) else "f" if s.startswith("feat:") else "?"
+                    for _, _, s in commits)
+    if not re.fullmatch(r"t+f+", types):
+        print("ordre invalide : la PR doit contenir des commits « tests: » puis des commits « feat: » "
+              f"(tests: puis feat:), vu : {' '.join(s.split(':')[0] + ':' for _, _, s in commits)}", file=sys.stderr)
+        violations = True
+    interdits = set()
+    for h, _, s in commits:
+        t = git("diff-tree", "-r", "--root", "-m", "--no-commit-id", "--name-only", "-z", h, cwd=root)
+        if t.returncode != 0:
+            return erreur("lecture du commit impossible : " + t.stderr.strip())
+        fautifs = [f for f in noms(t) if dans(f, INTERDITS_PR)]
+        if fautifs:
+            print(f"commit {h[:7]} « {s} » touche des chemins interdits à une PR {INTERDITS_PR} : "
+                  f"{', '.join(sorted(set(fautifs)))}", file=sys.stderr)
+            interdits.update(fautifs)
+    if interdits:
+        print("\n".join(sorted(interdits)))
+        violations = True
+    return 1 if violations else 0
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(prog="verifier.py", description=__doc__.splitlines()[0])
     ap.add_argument("commit_tests", nargs="?",
                     help="commit où les tests ont été figés (défaut : dernier commit « tests: »)")
     ap.add_argument("--sans-reseau", action="store_true", help='exclut les tests marqués « reseau » (-m "not reseau")')
     ap.add_argument("--rapide", action="store_true", help='exclut les tests marqués « lent » (dépôts git, hook) ; se combine avec --sans-reseau')
+    ap.add_argument("--pr", metavar="BASE", help="contrôle d'une pull request : commits de BASE..HEAD "
+                    "(« tests: » puis « feat: », sans fusion, sans chemin de INTERDITS_PR), puis contrôle habituel")
     args = ap.parse_args(argv)
+    if args.pr is not None and args.commit_tests is not None:
+        return erreur("--pr ne se combine pas avec un commit de référence : la référence est le dernier « tests: » de la PR")
 
     try:
         top = git("rev-parse", "--show-toplevel", cwd=".")
@@ -65,6 +113,12 @@ def main(argv=None):
     if top.returncode != 0:
         return erreur("le dossier courant n'est pas un dépôt git")
     root = top.stdout.strip()
+
+    # --- règles propres à une PR (avant tout le reste : pytest ne tourne pas si elles échouent)
+    if args.pr is not None:
+        code = controle_pr(root, args.pr)
+        if code != 0:
+            return code
 
     # --- référence
     if args.commit_tests is None:

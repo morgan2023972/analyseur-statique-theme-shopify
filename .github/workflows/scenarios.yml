@@ -2,21 +2,33 @@ name: scenarios
 
 on:
   push:
+    branches: [master]
   pull_request:
+    branches: [master]
+
+permissions:
+  contents: read
 
 jobs:
   scenarios-caches:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
-      - name: Installer l'outil
-        run: pip install .
+      - name: Scripts de la base (une PR ne choisit pas le script qui reçoit le secret)
+        if: github.event_name == 'pull_request'
+        run: rm -rf scripts && git checkout ${{ github.event.pull_request.base.sha }} -- scripts
       - name: Cloner le dépôt de scénarios
         env:
           SCENARIOS_TOKEN: ${{ secrets.SCENARIOS_TOKEN }}
         run: python scripts/scenarios.py --cloner https://github.com/morgan2023972/analyseur-scenarios-caches-.git "$RUNNER_TEMP/sc"
+      - name: Installer l'outil
+        run: pip install .
       - name: Exécuter les scénarios
         run: python scripts/scenarios.py "$RUNNER_TEMP/sc"

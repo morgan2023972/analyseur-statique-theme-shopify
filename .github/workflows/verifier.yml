@@ -2,7 +2,12 @@ name: verifier
 
 on:
   push:
+    branches: [master]
   pull_request:
+    branches: [master]
+
+permissions:
+  contents: read
 
 jobs:
   verifier:
@@ -10,11 +15,21 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
           fetch-depth: 0
+          persist-credentials: false
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
       - name: Installer pytest et pytest-xdist
         run: pip install pytest pytest-xdist
       - name: Vérifier (périmètre des commits puis tests)
+        if: github.event_name != 'pull_request'
         run: python scripts/verifier.py
+      - name: Vérifier une PR (règles --pr avec le verifier.py de la base, puis tests)
+        if: github.event_name == 'pull_request'
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          git show "$BASE_SHA:scripts/verifier.py" > "$RUNNER_TEMP/verifier_base.py"
+          python "$RUNNER_TEMP/verifier_base.py" --pr "$BASE_SHA"

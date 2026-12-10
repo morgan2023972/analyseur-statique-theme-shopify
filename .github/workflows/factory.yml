@@ -1,0 +1,57 @@
+name: factory
+
+on:
+  issues:
+    types: [labeled]
+
+concurrency:
+  group: factory-${{ github.event.issue.number }}
+  cancel-in-progress: false
+
+jobs:
+  factory:
+    if: github.event.label.name == 'factory' && github.event.issue.user.login == 'morgan2023972' && github.event.issue.state == 'open'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: write
+      issues: write
+      pull-requests: write
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Installer pytest et pytest-xdist
+        run: pip install pytest pytest-xdist
+      - name: Installer le hook
+        run: python scripts/installer_hook.py
+      - uses: anthropics/claude-code-action@v1
+        with:
+          claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          label_trigger: factory
+          prompt: |
+            Issue #${{ github.event.issue.number }} du dépôt ${{ github.repository }} (titre et corps : lis-les avec `gh issue view ${{ github.event.issue.number }}`).
+            Le label factory vaut validation du plan : n'attends aucune réponse, ne pose aucune question.
+
+            Travaille selon CLAUDE.md. Si l'issue demande d'ajouter un traceur, suis le skill ajouter-traceur
+            (sauf son dernier contrôle : pas de verifier.py complet ici, la CI de la PR le lance).
+
+            Branche : crée `factory/issue-${{ github.event.issue.number }}` depuis master et pousse uniquement
+            cette branche (`git push origin factory/issue-${{ github.event.issue.number }}`), jamais sur master.
+            Commits dans l'ordre : un commit `tests:` (tests rouges), puis un commit `feat:` (src/, README.md, CLAUDE.md seulement).
+            Ne touche jamais .github/, scripts/, .claude/ ni pyproject.toml. N'utilise jamais --no-verify.
+
+            Succès : ouvre la PR avec `gh pr create --base master --head factory/issue-${{ github.event.issue.number }}`,
+            corps = « Closes #${{ github.event.issue.number }} », le plan et le compte rendu (hash, sortie de tests brute). Ne fusionne pas.
+
+            Échec (traceur inventé, source officielle introuvable, déjà détecté, conflit de domaine, hook refusé deux fois, issue impossible) :
+            n'ouvre aucune PR et ne pousse rien. Commente l'issue avec la raison (`gh issue comment ${{ github.event.issue.number }} --body ...`),
+            puis pose le label bloqué (`gh issue edit ${{ github.event.issue.number }} --add-label bloqué`).
+          claude_args: |
+            --permission-mode default
+            --allowedTools "Read,Glob,Grep,Edit,Write,WebFetch,WebSearch,Skill,Bash(git status:*),Bash(git add:*),Bash(git commit:*),Bash(git log:*),Bash(git diff:*),Bash(git checkout -b factory/issue-${{ github.event.issue.number }}),Bash(git push origin factory/issue-${{ github.event.issue.number }}),Bash(python -m pytest:*),Bash(gh issue view:*),Bash(gh pr create:*),Bash(gh issue comment:*),Bash(gh issue edit:*)"
+            --disallowedTools "Edit(.github/**),Write(.github/**),Edit(scripts/**),Write(scripts/**),Edit(.claude/**),Write(.claude/**),Bash(git commit --no-verify:*),Bash(git commit -n:*),Bash(git push --force:*),Bash(git push -f:*),Bash(git push origin master:*),Bash(git push origin HEAD:master:*)"
