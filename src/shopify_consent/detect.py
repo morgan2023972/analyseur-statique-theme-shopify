@@ -27,6 +27,7 @@ SIGNATURES = (
     ("Clarity", "clarity.ms/tag", True),
     ("Contentsquare", "t.contentsquare.net", True),
     ("Pinterest", "s.pinimg.com/ct/core.js", True),
+    ("Microsoft UET", "bat.bing.com/bat.js", True),
 )
 
 SHOPIFY_HOSTS = ("cdn.shopify.com", "shopify.com")
@@ -64,6 +65,8 @@ def tracker_for_url(url):
         return "Contentsquare"
     if "s.pinimg.com/ct/core.js" in u:
         return "Pinterest"
+    if "bat.bing.com/bat.js" in u:
+        return "Microsoft UET"
     return INCONNU
 
 
