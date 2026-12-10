@@ -38,6 +38,9 @@ Analyseur statique de thème Shopify : signale les scripts tiers chargés sans c
 ## Agent dans la CI (usine)
 
 - Quand tu tournes dans `factory.yml` (issue labellisée `factory`), le label vaut validation du plan : ne pose aucune question.
-- Pousse uniquement `factory/issue-<n>`, jamais `master`. Une PR « Closes #n » : un commit `tests:` puis un commit `feat:`, rien d'autre.
+- Pousse uniquement `factory/issue-<n>`, jamais `master`. Une PR « Closes #n » : un commit `tests:` puis un commit `feat:` (`src/` et `README.md` seulement), rien d'autre.
+- Après `gh pr create`, active la fusion automatique avec exactement `gh pr merge --auto --rebase factory/issue-<n>` ; aucune autre forme de `gh pr merge`. Seuls `tests/`, `src/` et `README.md` passent le check `garde-chemins` : tout autre chemin (CLAUDE.md compris) rend la PR rouge.
+- Le workflow a déjà lancé `installer_hook` : ne le relance pas.
+- Sans URL dans l'issue, cherche toi-même la page officielle (WebSearch puis WebFetch) ; `bloqué` seulement après au moins 3 pages essayées, toutes les URL essayées listées dans le commentaire.
 - Ne touche jamais `.github/`, `scripts/`, `.claude/`, `pyproject.toml` ; pas de `--no-verify`. Pas de verifier.py complet : la CI de la PR le lance.
 - Issue impossible (traceur inventé, source introuvable…) : commente l'issue avec la raison, pose le label `bloqué`, n'ouvre aucune PR.
