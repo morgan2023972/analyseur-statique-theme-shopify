@@ -99,6 +99,9 @@ Le code 2 prime sur le code 1 ; les trouvailles restent affichées.
 - **`comment … endcomment` dans `{% liquid %}`.** Cette syntaxe (sans `{% %}`, fermée dans la même balise) est reconnue par le contrôle des blocs, et son contenu est masqué pour la détection comme celui de `{% comment %}` : un domaine de traceur écrit dans ce commentaire n'est pas signalé. Le commentaire se lit ligne par ligne (premier mot `comment` / `endcomment`, imbrication comptée). Non fermé dans la balise, le fichier est non analysé, avec la ligne du `comment` ouvrant.
 - **Condition de consentement dans `{% liquid %}`.** Un `if` de consentement écrit dans une balise `{% liquid %}` n'est pas pris en compte (hors périmètre).
 - Le « domaine de la boutique » n'est pas connaissable statiquement : il est reconnu via les URL relatives, `asset_url`, `shop.url`, `shop.domain`.
+- **Usine : la restriction d'outils n'est pas une barrière technique.** `--allowedTools` / `--disallowedTools` limitent l'agent de la CI, mais `git commit` déclenche un hook qui lance Python, et un outil autorisé peut en lancer d'autres. Les barrières réelles sont le jeton de l'app Claude (sans la permission `workflows`), la protection de `master` (PR et checks requis) et la règle `--pr` de la CI (une PR qui touche `.github/`, `scripts/`, `.claude/` ou `pyproject.toml` est rouge). Ces deux dernières ne valent que si les réglages de protection de `master` sont appliqués ; l'absence de `workflows` dans les permissions de l'app est supposée, jamais vérifiée par un test.
+- **Usine : le workflow d'une PR.** Un workflow modifié dans une PR est lu depuis la branche de la PR : seul le blocage du jeton (voir ci-dessus) l'empêche d'être poussé par l'agent. `verifier.py` et `scripts/` de `scenarios.yml` sont pris sur la base de la PR, mais le reste du code de la PR (`src/`, tests) s'exécute dans la CI, sans secret.
+- **Usine : mode de fusion.** `--pr` rejette tout commit de fusion dans la PR, et le `verifier.py` du push sur `master` exige que la référence `tests:` précède les commits `feat:`. Fusionner par « rebase » conserve ces commits ; un « squash » ou un commit de fusion ferait échouer la CI de `master`.
 
 ## Scénarios cachés
 
@@ -145,6 +148,17 @@ Exemple de sortie `--json` (fixture `k3_inline_consent`, code de sortie 0) :
 Le job CI `scenarios-caches` (`.github/workflows/scenarios.yml`) clone le dépôt, lance les scénarios et est obligatoire : un scénario rouge bloque la version. Il n'y a pas de protection de branche GitHub : le blocage tient à la règle de méthode, pas à GitHub. Sur une `pull_request` venant d'un fork, GitHub ne fournit pas le secret : le job sort alors avec le code 2.
 
 Limite : l'accès au dépôt caché est une interdiction, pas une barrière technique. `.claude/settings.json` interdit à Claude Code de le cloner ou de le lire (règles `deny` sur Bash, Read, Grep, Glob et WebFetch) et un test vérifie ces règles, mais un autre outil, une commande non couverte par un motif ou un humain peuvent toujours le lire.
+
+## Usine (issue → PR)
+
+Une issue ouverte par `morgan2023972` reçoit le label `factory` : le workflow `.github/workflows/factory.yml` lance Claude Code (`anthropics/claude-code-action@v1`, secret `CLAUDE_CODE_OAUTH_TOKEN`). L'agent suit `CLAUDE.md` (et le skill `ajouter-traceur` pour un traceur), pousse la branche `factory/issue-<n>` (jamais `master`) et ouvre une PR « Closes #n » avec un commit `tests:` puis un commit `feat:`. Il ne fusionne pas : la fusion reste manuelle.
+
+- **Pas de lancement** sans le label `factory`, pour une issue d'un autre auteur ou une issue fermée.
+- **Échec** (traceur inventé, source officielle introuvable, déjà détecté…) : l'agent commente l'issue avec la raison, pose le label `bloqué`, n'ouvre aucune PR.
+- **Jeton** : celui de l'app Claude GitHub (OIDC). Le workflow ne demande jamais `workflows` ; l'agent ne peut donc pas modifier `.github/workflows/`. Il lui est en plus interdit d'éditer `.github/`, `scripts/`, `.claude/`, de forcer un push ou d'utiliser `--no-verify`.
+- **CI d'une PR vers `master`** : les workflows `verifier` et `scenarios` tournent aussi sur `pull_request`. `verifier` lance le `verifier.py` **de la base** avec `--pr <base>` : commits `tests:` (au moins un) puis commits `feat:` (au moins un), aucune fusion, aucun chemin de `.github/`, `scripts/`, `.claude/`, `pyproject.toml`, puis le contrôle habituel (`tests/` figé après le dernier `tests:`, pytest). Les règles `--pr` s'exécutent avant pytest : rouge sans lancer les tests.
+- **Secret des scénarios** : `SCENARIOS_TOKEN` n'est présent que dans l'étape de clonage, qui s'exécute avant tout code de la PR, avec le `scripts/` de la base et `persist-credentials: false` ; l'étape qui exécute les scénarios n'a aucun secret.
+- **Prérequis** : l'app Claude GitHub installée sur le dépôt, les secrets `CLAUDE_CODE_OAUTH_TOKEN` et `SCENARIOS_TOKEN`, les labels `factory` et `bloqué`, et la protection de `master` (PR obligatoire, checks `verifier` et `scenarios-caches` requis).
 
 ## Tests
 

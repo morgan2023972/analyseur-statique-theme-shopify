@@ -34,3 +34,10 @@ Analyseur statique de thème Shopify : signale les scripts tiers chargés sans c
 - Installe le hook avec `python scripts/installer_hook.py` avant de travailler.
 - Ne jamais contourner le hook (--no-verify interdit).
 - Un test ne suppose jamais un ordre que le critère ne fixe pas.
+
+## Agent dans la CI (usine)
+
+- Quand tu tournes dans `factory.yml` (issue labellisée `factory`), le label vaut validation du plan : ne pose aucune question.
+- Pousse uniquement `factory/issue-<n>`, jamais `master`. Une PR « Closes #n » : un commit `tests:` puis un commit `feat:`, rien d'autre.
+- Ne touche jamais `.github/`, `scripts/`, `.claude/`, `pyproject.toml` ; pas de `--no-verify`. Pas de verifier.py complet : la CI de la PR le lance.
+- Issue impossible (traceur inventé, source introuvable…) : commente l'issue avec la raison, pose le label `bloqué`, n'ouvre aucune PR.
