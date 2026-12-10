@@ -216,7 +216,7 @@ def test_BC1_prompt_ne_relance_pas_installer_hook():
     assert "python scripts/installer_hook.py" in t.split("prompt: |", 1)[0]  # fait par le workflow
     p = prompt_factory()
     assert "installer_hook" in p and "déjà" in p
-    assert "Bash(python" not in t.split("--allowedTools", 1)[1].split("--disallowedTools", 1)[0].replace("Bash(python -m pytest:*)", "")
+    assert "Bash(python" not in t.split("--allowedTools", 1)[1].split("--disallowedTools", 1)[0].replace("Bash(python -m pytest:*)", "").replace("Bash(python scripts/lire_page.py:*)", "")
 
 
 def test_BC1_skill_saute_installer_hook_et_verifier_complet_en_ci():

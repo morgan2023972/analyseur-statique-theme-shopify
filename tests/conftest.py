@@ -38,6 +38,16 @@ def pytest_configure(config):
     config.addinivalue_line("markers", "reseau: test nécessitant un accès réseau (pip install télécharge setuptools)")
     config.addinivalue_line("markers", "lent: test qui crée des dépôts git temporaires ou lance le hook (exclu par verifier.py --rapide)")
     config.addinivalue_line("markers", "scenarios: tests de scripts/scenarios.py contre le faux dépôt de tests/fixtures/w_scenarios/")
+    config.addinivalue_line("markers", "reseau_externe: test sur une vraie page web ; ignoré sauf RESEAU_EXTERNE=1 (workflow reseau-externe, hors check requis)")
+
+
+def pytest_collection_modifyitems(config, items):
+    if os.environ.get("RESEAU_EXTERNE") == "1":
+        return
+    ignore = pytest.mark.skip(reason="page réelle : lancé par le workflow reseau-externe (RESEAU_EXTERNE=1)")
+    for item in items:
+        if "reseau_externe" in item.keywords:
+            item.add_marker(ignore)
 
 
 @pytest.fixture
