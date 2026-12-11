@@ -134,6 +134,8 @@ jobs:
           gh api --paginate "repos/$REPO/issues/$ISSUE/events" --jq '.[] | select(.event == "labeled" or .event == "unlabeled") | [.event, .label.name, .created_at] | @tsv' > "$D/evenements.tsv"
           gh api --paginate "repos/$REPO/issues/$ISSUE/comments" --jq '.[] | [.user.login, .created_at] | @tsv' > "$D/commentaires.tsv"
           gh api --paginate "repos/$REPO/pulls?state=all&head=$OWNER:factory/issue-$ISSUE" --jq '.[] | [.head.ref, (.head.repo.full_name // ""), .created_at, (.number | tostring)] | @tsv' > "$D/prs.tsv"
+          # bash -e (défaut GitHub) arrêterait l'étape sur le code 3 avant de commenter : -e suspendu le temps du bilan.
+          set +e
           python3 -I - "$D/evenements.tsv" "$D/commentaires.tsv" "$D/prs.tsv" > "$D/bilan.txt" <<'PY'
           import os
           import sys
@@ -187,6 +189,7 @@ jobs:
           sys.exit(3)
           PY
           code=$?
+          set -e
           cat "$D/bilan.txt"
           if [ "$code" -eq 0 ]; then
             exit 0
