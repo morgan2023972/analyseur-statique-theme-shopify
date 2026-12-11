@@ -34,6 +34,7 @@ Analyseur statique de thème Shopify : signale les scripts tiers chargés sans c
 - Installe le hook avec `python scripts/installer_hook.py` avant de travailler.
 - Ne jamais contourner le hook (--no-verify interdit).
 - Un test ne suppose jamais un ordre que le critère ne fixe pas.
+- Un test d'étape de workflow exécute son bloc `run:` sous le shell de GitHub (bash -eo pipefail, lancé avec `--noprofile --norc`) avec de faux outils en tête du PATH, pas seulement sa logique Python.
 
 ## Agent dans la CI (usine)
 
