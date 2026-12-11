@@ -17,7 +17,7 @@ Analyseur statique de thème Shopify : signale les scripts tiers chargés sans c
 ## Codes de sortie
 
 - 0 : rien à signaler (les scripts conditionnés ne comptent pas)
-- 1 : au moins un script non conditionné
+- 1 : au moins un script non conditionné, hors bibliothèques sur CDN public
 - 2 : analyse impossible ou incomplète (le code 2 prime sur le 1)
 
 ## Règles de méthode

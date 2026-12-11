@@ -1,11 +1,13 @@
 import argparse
 import json
 import sys
+from dataclasses import replace
 from pathlib import Path
 
 from .detect import analyze
 from .liquid import LiquidSyntaxError, check_blocks
-from .model import CONDITIONNE, NON_CONDITIONNE, Unanalyzed
+from .model import APP_CMP, BIBLIOTHEQUE, CONDITIONNE, NON_CONDITIONNE, Unanalyzed
+from .settings import apps_actives, apps_cmp
 from .theme import ThemeError, collect, rel
 
 LABEL = {CONDITIONNE: "conditionné", NON_CONDITIONNE: "non conditionné"}
@@ -14,6 +16,9 @@ LABEL = {CONDITIONNE: "conditionné", NON_CONDITIONNE: "non conditionné"}
 def run(root):
     files = collect(root)
     findings, unanalyzed = [], []
+    apps, erreur = apps_actives(root)
+    if erreur is not None:
+        unanalyzed.append(erreur)
     for path in files:
         name = rel(root, path)
         try:
@@ -30,13 +35,21 @@ def run(root):
             unanalyzed.append(Unanalyzed(name, f"Liquid invalide : {e}"))
             continue
         findings.extend(analyze(text, name))
-    return findings, unanalyzed
+    if apps_cmp(apps):  # une app de bannière cookies active vaut consentement, à vérifier
+        findings = [replace(f, statut=CONDITIONNE, condition=APP_CMP)
+                    if f.statut == NON_CONDITIONNE and f.traceur != BIBLIOTHEQUE else f for f in findings]
+    return findings, unanalyzed, apps
+
+
+def compte(f):
+    """Une trouvaille non conditionnée compte pour le code 1, sauf une bibliothèque sur CDN public."""
+    return f.statut == NON_CONDITIONNE and f.traceur != BIBLIOTHEQUE
 
 
 def exit_code(findings, unanalyzed):
     if unanalyzed:
         return 2
-    return 1 if any(f.statut == NON_CONDITIONNE for f in findings) else 0
+    return 1 if any(compte(f) for f in findings) else 0
 
 
 def main(argv=None):
@@ -48,10 +61,11 @@ def main(argv=None):
     root = Path(args.theme)
 
     try:
-        findings, unanalyzed = run(root)
+        findings, unanalyzed, apps = run(root)
     except ThemeError as e:
         if args.json:
-            print(json.dumps({"trouvailles": [], "non_analyses": [], "erreur": str(e), "code_sortie": 2},
+            print(json.dumps({"trouvailles": [], "non_analyses": [], "apps_actives": [], "erreur": str(e),
+                              "code_sortie": 2},
                              ensure_ascii=False, indent=2))
         else:
             print(f"erreur : {e}", file=sys.stderr)
@@ -60,14 +74,19 @@ def main(argv=None):
     code = exit_code(findings, unanalyzed)
     if args.json:
         print(json.dumps({
-            "trouvailles": [f.__dict__ for f in findings],
+            "trouvailles": [f.as_json() for f in findings],
             "non_analyses": [{"fichier": u.fichier, "raison": u.raison} for u in unanalyzed],
+            "apps_actives": apps,
             "code_sortie": code,
         }, ensure_ascii=False, indent=2))
         return code
 
+    cmp_ = ", ".join(apps_cmp(apps))
     for f in findings:
-        print(f"{f.fichier}:{f.ligne}  {f.traceur}  {f.url_ou_signature}  [{LABEL[f.statut]}]")
+        label = f"conditionné par app CMP {cmp_} (à vérifier)" if f.condition == APP_CMP else LABEL[f.statut]
+        print(f"{f.fichier}:{f.ligne}  {f.traceur}  {f.url_ou_signature}  [{label}]")
+    if apps:
+        print(f"\napps actives (non analysées) : {', '.join(apps)}")
     if unanalyzed:
         print("\nNon analysés :")
         for u in unanalyzed:
@@ -75,5 +94,8 @@ def main(argv=None):
     if not findings and not unanalyzed:
         print("aucun script tiers détecté")
     problems = sum(f.statut == NON_CONDITIONNE for f in findings)
-    print(f"\n{len(findings)} script(s) tiers, {problems} non conditionné(s), {len(unanalyzed)} fichier(s) non analysé(s)")
+    libs = sum(f.statut == NON_CONDITIONNE and f.traceur == BIBLIOTHEQUE for f in findings)
+    dont = f" (dont {libs} bibliothèque(s) CDN, hors code 1)" if libs else ""
+    print(f"\n{len(findings)} script(s) tiers, {problems} non conditionné(s){dont}, "
+          f"{len(unanalyzed)} fichier(s) non analysé(s)")
     return code
