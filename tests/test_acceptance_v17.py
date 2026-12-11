@@ -53,18 +53,18 @@ def test_X3_seul_le_parametre_id_compte(run, fx):
     assert f["url_ou_signature"] == f"{GTM}?id=GTM-X&x=G-1"
 
 
-@pytest.mark.parametrize("name, url", [
-    ("x4_gtm_liquid", f"{GTM}?id={{{{ settings.gtm_id }}}}"),
-    ("x4_gtm_liquid_prefixe", f"{GTM}?id=G-{{{{ settings.ga_id }}}}"),
-    ("x4_gtm_gt", f"{GTM}?id=GT-ABC123"),
-    ("x4_gtm_aw", f"{GTM}?id=AW-123456789"),
-    ("x4_gtm_dc", f"{GTM}?id=DC-1234567"),
+@pytest.mark.parametrize("name, url, traceur", [
+    ("x4_gtm_liquid", f"{GTM}?id={{{{ settings.gtm_id }}}}", NON_IDENTIFIE),
+    ("x4_gtm_liquid_prefixe", f"{GTM}?id=G-{{{{ settings.ga_id }}}}", NON_IDENTIFIE),
+    ("x4_gtm_gt", f"{GTM}?id=GT-ABC123", NON_IDENTIFIE),
+    ("x4_gtm_aw", f"{GTM}?id=AW-123456789", "Google Ads"),  # V2.2 (DA2) : AW- est nommé Google Ads
+    ("x4_gtm_dc", f"{GTM}?id=DC-1234567", NON_IDENTIFIE),
 ])
-def test_X4_id_dynamique_ou_autre_prefixe(run, fx, name, url):
+def test_X4_id_dynamique_ou_autre_prefixe(run, fx, name, url, traceur):
     res = run(fx(name), "--json")
     assert res.code == 1, res.stdout  # aucun nouveau code de sortie
     f = _une_trouvaille(res)
-    assert f["traceur"] == NON_IDENTIFIE
+    assert f["traceur"] == traceur
     assert f["url_ou_signature"] == url
 
 

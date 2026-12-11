@@ -55,7 +55,7 @@ def test_E1_dawn_v16_2_0(run, fx):
     root = fx("e1_dawn")
     assert "v16.2.0" in (root / "SOURCE.txt").read_text(encoding="utf-8")
     res = run(root, "--json")
-    assert res.json() == {"trouvailles": [], "non_analyses": [], "code_sortie": 0}
+    assert res.json() == {"trouvailles": [], "non_analyses": [], "apps_actives": [], "code_sortie": 0}  # V2.2 : apps_actives toujours présente
     assert res.code == 0
     res = run(root)
     assert res.code == 0
