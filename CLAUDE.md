@@ -45,5 +45,6 @@ Analyseur statique de thème Shopify : signale les scripts tiers chargés sans c
 - Sans URL dans l'issue, cherche toi-même la page officielle (WebSearch puis WebFetch) ; `bloqué` seulement après au moins 3 pages essayées, toutes les URL essayées listées dans le commentaire.
 - Ne touche jamais `.github/`, `scripts/`, `.claude/`, `pyproject.toml` ; pas de `--no-verify`. Pas de verifier.py complet : la CI de la PR le lance.
 - Lis les pages avec `python scripts/lire_page.py <url>` (`--chaine-json <clé>` pour un snippet donné comme chaîne JSON échappée) et recopie le snippet depuis sa sortie, telle quelle. WebFetch ne sert qu'à chercher : il résume. Un code 2 de `lire_page.py` compte comme une page essayée.
+- Si le texte lu est vide ou ressemble à un chargement JS (« Loading », « page sans texte »), réessaie la même URL avec `--navigateur` ; un 401/403 reste un échec, sans contournement. Les tests qui l'exigent portent le marqueur pytest `navigateur`.
 - Issue impossible (traceur inventé, source introuvable…) : commente l'issue avec la raison, pose le label `bloqué`, n'ouvre aucune PR.
 - Ne termine jamais en silence : une PR ouverte, ou un commentaire puis `bloqué`. Sinon l'étape finale du workflow écrit « fin sans résultat » sur l'issue, pose `bloqué` et met le run en rouge.
