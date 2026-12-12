@@ -1,0 +1,19 @@
+<!doctype html>
+<html>
+<head>
+<script
+  async type="text/javascript"
+  src="//static.klaviyo.com/onsite/js/PUBLIC_API_KEY/klaviyo.js"
+></script>
+
+<script>
+  klaviyo.identify({
+    // Change the line below to dynamically print the user's email.
+    'email' : '{{ email }}'
+  });
+</script>
+</head>
+<body>
+{{ content_for_layout }}
+</body>
+</html>
