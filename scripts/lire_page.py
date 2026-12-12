@@ -276,14 +276,32 @@ def lire_navigateur(url, delai, cle_json=None):
 
     def garde(route):
         cible = route.request.url
-        if urllib.parse.urlsplit(cible).scheme.lower() not in SCHEMAS_LOCAUX_SURS:
+        if urllib.parse.urlsplit(cible).scheme.lower() in SCHEMAS_LOCAUX_SURS:
+            route.continue_()
+            return
+        try:
+            verifier_url_navigateur(cible)
+        except ErreurPage as e:
+            refuses.append(f"{cible} : {e}")
+            route.abort()
+            return
+        # Chromium suit seul une redirection, sans repasser ici : la requête part donc d'ici, sans suivre la
+        # redirection, et la destination est contrôlée avant que le navigateur ne la suive.
+        try:
+            reponse = route.fetch(max_redirects=0, timeout=delai * 1000)
+        except ErreurPlaywright:
+            route.abort()
+            return
+        destination = reponse.headers.get("location")
+        if 300 <= reponse.status < 400 and destination:
+            suivante = urllib.parse.urljoin(cible, destination)
             try:
-                verifier_url_navigateur(cible)
+                verifier_url_navigateur(suivante)
             except ErreurPage as e:
-                refuses.append(f"{cible} : {e}")
+                refuses.append(f"{suivante} : {e}")
                 route.abort()
                 return
-        route.continue_()
+        route.fulfill(response=reponse)
 
     with sync_playwright() as pw:
         try:
@@ -310,7 +328,8 @@ def lire_navigateur(url, delai, cle_json=None):
             html = attendre_stabilite(page, ErreurPlaywright)
         finally:
             navigateur.close()
-    texte = texte_de_html(html).replace("\r\n", "\n").replace("\r", "\n")
+    # Le DOM sérialisé garde les retours à la ligne de mise en page autour du contenu : lignes vides de début et de fin retirées.
+    texte = texte_de_html(html).replace("\r\n", "\n").replace("\r", "\n").strip("\n")
     return finaliser(texte, cle_json)
 
 
