@@ -1,3 +1,4 @@
+import importlib.util
 import json
 import os
 import subprocess
@@ -38,10 +39,18 @@ def pytest_configure(config):
     config.addinivalue_line("markers", "reseau: test nécessitant un accès réseau (pip install télécharge setuptools)")
     config.addinivalue_line("markers", "lent: test qui crée des dépôts git temporaires ou lance le hook (exclu par verifier.py --rapide)")
     config.addinivalue_line("markers", "scenarios: tests de scripts/scenarios.py contre le faux dépôt de tests/fixtures/w_scenarios/")
+    config.addinivalue_line("markers", "navigateur: test de scripts/lire_page.py --navigateur (Playwright + Chromium) ; ignoré sans Playwright hors CI")
     config.addinivalue_line("markers", "reseau_externe: test sur une vraie page web ; ignoré sauf RESEAU_EXTERNE=1 (workflow reseau-externe, hors check requis)")
 
 
 def pytest_collection_modifyitems(config, items):
+    # Tests « navigateur » : ils ont besoin de Playwright + Chromium. Ignorés sur un poste sans Playwright ;
+    # en CI (GITHUB_ACTIONS=true) un Playwright manquant fait échouer le test : jamais de faux vert.
+    if importlib.util.find_spec("playwright") is None and os.environ.get("GITHUB_ACTIONS") != "true":
+        sans_navigateur = pytest.mark.skip(reason="Playwright absent : tests navigateur lancés en CI (verifier.yml)")
+        for item in items:
+            if "navigateur" in item.keywords:
+                item.add_marker(sans_navigateur)
     if os.environ.get("RESEAU_EXTERNE") == "1":
         return
     ignore = pytest.mark.skip(reason="page réelle : lancé par le workflow reseau-externe (RESEAU_EXTERNE=1)")
