@@ -35,6 +35,7 @@ SIGNATURES = (
     ("Pinterest", "s.pinimg.com/ct/core.js", True),
     ("Microsoft UET", "bat.bing.com/bat.js", True),
     ("Snapchat Pixel", "sc-static.net/scevent.min.js", True),
+    ("Klaviyo", "static.klaviyo.com", True),
 )
 
 SHOPIFY_HOSTS = ("cdn.shopify.com", "shopify.com")
@@ -92,6 +93,8 @@ def tracker_for_url(url):
         return "Microsoft UET"
     if "sc-static.net/scevent.min.js" in u:
         return "Snapchat Pixel"
+    if "static.klaviyo.com" in u:
+        return "Klaviyo"
     if _hote(url) in CDN_PUBLICS:
         return BIBLIOTHEQUE
     return INCONNU
