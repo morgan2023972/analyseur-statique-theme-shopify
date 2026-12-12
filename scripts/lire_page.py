@@ -1,21 +1,29 @@
-"""Lit une page web statique et affiche son texte exact (UTF-8, fins de ligne LF) : outil de lecture de l'agent de l'usine.
+"""Lit une page web et affiche son texte exact (UTF-8, fins de ligne LF) : outil de lecture de l'agent de l'usine.
 
-Usage : python scripts/lire_page.py <url https> [--chaine-json CLE] [--delai SECONDES]
+Usage : python scripts/lire_page.py <url https> [--chaine-json CLE] [--delai SECONDES] [--navigateur]
 Contrairement à un résumé, le texte n'est ni reformaté ni réduit : le contenu des blocs <pre> (espaces,
 tabulations, lignes vides) est rendu octet pour octet. <br> donne un saut de ligne ; <script>, <style> et
-les commentaires ne sont pas du texte. Aucune exécution de JavaScript.
+les commentaires ne sont pas du texte. Par défaut, aucune exécution de JavaScript.
+--navigateur : charge la page dans Chromium headless (Playwright, importé seulement avec cette option), attend la
+fin du chargement (wait_until="load") puis la stabilité du texte (1 s sans changement, 5 s au plus), et lit le DOM
+rendu avec les mêmes règles d'extraction. Délai par défaut 30 s. Aucun contournement anti-robot : navigateur par
+défaut, ni identifiants, ni cookies, ni résolution de captcha ; un 401/403 donne le code 2. Chaque requête du
+navigateur (redirections et sous-ressources comprises) est contrôlée comme l'URL de départ.
+LIRE_PAGE_HOTE_TEST=127.0.0.1:<port> (réservé aux tests) : avec --navigateur seulement, autorise en plus l'URL
+http://127.0.0.1:<port>/... exacte ; toute autre valeur n'autorise rien.
 --chaine-json CLE : affiche, décodées, les chaînes JSON de valeur de la clé CLE trouvées dans le texte
 (exemples d'API où le snippet est une chaîne échappée : \\n, \\", \\uXXXX), une par occurrence.
 Refus sans requête (code 2) : URL non https, adresse IP, localhost, nom sans point, identifiants dans l'URL.
 Chaque redirection est contrôlée de la même façon.
-Codes : 0 texte affiché ; 2 tout le reste (URL refusée, 404, délai dépassé, page sans texte, type non textuel,
-clé JSON absente) avec un message sur stderr. Un code 2 compte comme une page essayée.
+Codes : 0 texte affiché ; 2 tout le reste (URL refusée, 404, 401/403, délai dépassé, page sans texte, type non
+textuel, clé JSON absente, Playwright absent) avec un message sur stderr. Un code 2 compte comme une page essayée.
 """
 import argparse
 import codecs
 import http.client
 import ipaddress
 import json
+import os
 import re
 import sys
 import time
@@ -25,6 +33,12 @@ import urllib.request
 from html.parser import HTMLParser
 
 DELAI = 20
+DELAI_NAVIGATEUR = 30
+STABLE_S = 1.0            # texte inchangé pendant 1 s : la page est jugée rendue
+ATTENTE_STABLE_MAX = 5.0  # plafond de l'attente de stabilité, après le chargement
+PAS_STABLE_S = 0.25
+VARIABLE_HOTE_TEST = "LIRE_PAGE_HOTE_TEST"
+SCHEMAS_LOCAUX_SURS = {"data", "blob", "about"}  # aucune requête réseau
 TAILLE_MAX = 10 * 1024 * 1024
 IGNORES = {"script", "style", "template"}
 BLOCS = {"address", "article", "aside", "blockquote", "body", "caption", "dd", "details", "div", "dl", "dt",
@@ -71,6 +85,21 @@ def verifier_url(url):
         raise ErreurPage("URL refusée : nom sans point (réseau interne ?)")
     if all(e.isdigit() or ETIQUETTE_HEX.fullmatch(e) for e in etiquettes):
         raise ErreurPage("URL refusée : adresse IP écrite sous forme numérique")
+
+
+def verifier_url_navigateur(url):
+    """verifier_url, plus l'exception de test : http://127.0.0.1:<port> exactement égal à LIRE_PAGE_HOTE_TEST."""
+    valeur = os.environ.get(VARIABLE_HOTE_TEST, "")
+    m = re.fullmatch(r"127\.0\.0\.1:([0-9]{1,5})", valeur)
+    if m and int(m.group(1)) <= 65535 and not any(ord(c) <= 32 or ord(c) == 127 for c in url):
+        try:
+            p = urllib.parse.urlsplit(url)
+            exact = p.scheme == "http" and p.netloc == valeur and p.port == int(m.group(1))
+        except ValueError:
+            exact = False
+        if exact:
+            return
+    verifier_url(url)
 
 
 class RedirectionSure(urllib.request.HTTPRedirectHandler):
@@ -191,6 +220,11 @@ def lire(url, delai, ouvreur, cle_json=None):
         pass
     else:
         raise ErreurPage(f"type de contenu non textuel : {type_}")
+    return finaliser(texte, cle_json)
+
+
+def finaliser(texte, cle_json):
+    """Fin commune aux deux modes : page sans texte, chaînes JSON, saut de ligne final."""
     if not texte.strip():
         raise ErreurPage("page sans texte (contenu vide ou rendu par JavaScript)")
     if cle_json is not None:
@@ -201,17 +235,104 @@ def lire(url, delai, ouvreur, cle_json=None):
     return texte if texte.endswith("\n") else texte + "\n"
 
 
+def url_refusee(url):
+    try:
+        verifier_url_navigateur(url)
+    except ErreurPage:
+        return True
+    return False
+
+
+def attendre_stabilite(page, erreur_playwright):
+    """HTML rendu une fois stable (STABLE_S sans changement), au plus ATTENTE_STABLE_MAX après le chargement."""
+    debut = time.monotonic()
+    html, depuis = None, debut
+    while True:
+        try:
+            actuel = page.content()
+        except erreur_playwright:  # navigation en cours : nouvel essai au pas suivant
+            actuel = html
+        maintenant = time.monotonic()
+        if actuel != html:
+            html, depuis = actuel, maintenant
+        if html is not None and (maintenant - depuis >= STABLE_S or maintenant - debut >= ATTENTE_STABLE_MAX):
+            return html
+        if maintenant - debut >= ATTENTE_STABLE_MAX:
+            raise ErreurPage("contenu de la page indisponible")
+        page.wait_for_timeout(PAS_STABLE_S * 1000)
+
+
+def lire_navigateur(url, delai, cle_json=None):
+    """Lit la page rendue par Chromium headless (Playwright). Le contrôle de l'URL précède tout import."""
+    verifier_url_navigateur(url)
+    try:
+        from playwright.sync_api import Error as ErreurPlaywright
+        from playwright.sync_api import TimeoutError as DelaiPlaywright
+        from playwright.sync_api import sync_playwright
+    except ImportError:
+        raise ErreurPage("Playwright n'est pas installé (pip install playwright, "
+                         "puis python -m playwright install chromium)")
+    refuses = []
+
+    def garde(route):
+        cible = route.request.url
+        if urllib.parse.urlsplit(cible).scheme.lower() not in SCHEMAS_LOCAUX_SURS:
+            try:
+                verifier_url_navigateur(cible)
+            except ErreurPage as e:
+                refuses.append(f"{cible} : {e}")
+                route.abort()
+                return
+        route.continue_()
+
+    with sync_playwright() as pw:
+        try:
+            navigateur = pw.chromium.launch(headless=True)
+        except ErreurPlaywright as e:
+            raise ErreurPage("Chromium introuvable ou impossible à lancer (python -m playwright install chromium) : "
+                             + str(e).strip().splitlines()[0])
+        try:
+            contexte = navigateur.new_context(service_workers="block")
+            contexte.route("**/*", garde)
+            page = contexte.new_page()
+            try:
+                reponse = page.goto(url, wait_until="load", timeout=delai * 1000)
+            except DelaiPlaywright:
+                raise ErreurPage(f"délai dépassé ({delai:g} s) pour {url}")
+            except ErreurPlaywright as e:
+                if refuses:
+                    raise ErreurPage("requête refusée par le contrôle d'URL : " + refuses[0])
+                raise ErreurPage(f"échec de chargement de {url} : {str(e).strip().splitlines()[0]}")
+            if reponse is not None and reponse.status >= 400:
+                raise ErreurPage(f"HTTP {reponse.status} pour {url}")
+            if url_refusee(page.url):
+                raise ErreurPage(f"URL finale refusée : {page.url}")
+            html = attendre_stabilite(page, ErreurPlaywright)
+        finally:
+            navigateur.close()
+    texte = texte_de_html(html).replace("\r\n", "\n").replace("\r", "\n")
+    return finaliser(texte, cle_json)
+
+
 def main(argv=None, sortie=None, ouvreur=None):
     ap = argparse.ArgumentParser(prog="lire_page.py", description=__doc__.splitlines()[0])
     ap.add_argument("url")
     ap.add_argument("--chaine-json", metavar="CLE", help="affiche les chaînes JSON de la clé CLE, décodées")
-    ap.add_argument("--delai", type=float, default=DELAI, help=f"délai réseau en secondes (défaut {DELAI})")
+    ap.add_argument("--delai", type=float, default=None,
+                    help=f"délai réseau en secondes (défaut {DELAI} ; {DELAI_NAVIGATEUR} avec --navigateur)")
+    ap.add_argument("--navigateur", action="store_true",
+                    help="exécute le JavaScript de la page (Chromium headless via Playwright)")
     try:
         args = ap.parse_args(argv)
     except SystemExit as e:
         return e.code if isinstance(e.code, int) else 2
     try:
-        texte = lire(args.url, args.delai, ouvreur or ouvrir, args.chaine_json)
+        if args.navigateur:
+            delai = args.delai if args.delai is not None else DELAI_NAVIGATEUR
+            texte = lire_navigateur(args.url, delai, args.chaine_json)
+        else:
+            delai = args.delai if args.delai is not None else DELAI
+            texte = lire(args.url, delai, ouvreur or ouvrir, args.chaine_json)
     except ErreurPage as e:
         print(f"lire_page : {e}", file=sys.stderr)
         return 2

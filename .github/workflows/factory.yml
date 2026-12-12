@@ -27,6 +27,10 @@ jobs:
           python-version: "3.11"
       - name: Installer pytest et pytest-xdist
         run: pip install pytest pytest-xdist
+      - name: Installer Playwright et Chromium
+        run: |
+          pip install playwright
+          python -m playwright install --with-deps chromium
       - name: Installer le hook
         run: python scripts/installer_hook.py
       - name: Début du run (horodatage pour le bilan)
@@ -50,6 +54,10 @@ jobs:
             Pour lire une page, lance `python scripts/lire_page.py <url>` : sa sortie est le texte exact de la page.
             Si la page montre le snippet comme une chaîne JSON échappée (exemple de réponse d'API), lance
             `python scripts/lire_page.py <url> --chaine-json <clé>` : l'outil décode lui-même la chaîne, tu ne la décodes pas.
+            Si la sortie de lire_page.py est vide, ressemble à un chargement JavaScript (« Loading », page quasi vide)
+            ou si le code 2 dit « page sans texte », il faut réessayer la même URL avec `--navigateur`
+            (`python scripts/lire_page.py <url> --navigateur`, éventuellement avec `--chaine-json <clé>`) :
+            la page est alors lue dans Chromium, JavaScript exécuté. Un 401/403 reste un échec : ne le contourne pas.
             Le snippet que tu écris dans les fixtures est la sortie de lire_page.py recopiée telle quelle :
             ni retapé, ni reformaté, ni complété de mémoire.
             Un code 2 de lire_page.py (URL refusée, 404, délai dépassé, page sans texte) compte comme une page essayée.

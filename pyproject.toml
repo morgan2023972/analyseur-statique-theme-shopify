@@ -6,7 +6,8 @@ requires-python = ">=3.11"
 dependencies = []
 
 [project.optional-dependencies]
-dev = ["pytest", "pytest-xdist"]
+dev = ["pytest", "pytest-xdist", "playwright"]
+navigateur = ["playwright"]
 
 [project.scripts]
 shopify-consent = "shopify_consent.cli:main"
