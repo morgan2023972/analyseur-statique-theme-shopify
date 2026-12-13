@@ -36,6 +36,7 @@ SIGNATURES = (
     ("Microsoft UET", "bat.bing.com/bat.js", True),
     ("Snapchat Pixel", "sc-static.net/scevent.min.js", True),
     ("Klaviyo", "static.klaviyo.com", True),
+    ("Reddit Pixel", "redditstatic.com/ads/pixel.js", True),
 )
 
 SHOPIFY_HOSTS = ("cdn.shopify.com", "shopify.com")
@@ -95,6 +96,8 @@ def tracker_for_url(url):
         return "Snapchat Pixel"
     if "static.klaviyo.com" in u:
         return "Klaviyo"
+    if "redditstatic.com/ads/pixel.js" in u:
+        return "Reddit Pixel"
     if _hote(url) in CDN_PUBLICS:
         return BIBLIOTHEQUE
     return INCONNU
