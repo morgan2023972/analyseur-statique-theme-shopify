@@ -7,11 +7,12 @@ description: Ajoute un traceur (analytics, pixel, heatmap, tag manager) à l'ana
 
 Recette autonome. Ne pose AUCUNE question à l'utilisateur : toute ambiguïté se tranche par la règle la plus prudente (ne rien inventer, ne détecter que ce que la source officielle prouve) et se note dans le compte rendu. Respecte CLAUDE.md (tests commités avant l'implémentation, `tests/` jamais modifié après son commit, `--no-verify` interdit).
 
-`<Traceur>` = nom d'affichage ; `<nom>` = slug minuscule sans espace (`contentsquare`).
+`<Traceur>` = nom d'affichage ; `<nom>` = ce nom d'affichage en entier, en minuscules et sans espaces (`contentsquare` ; voir la règle du nom du fichier de tests en §0).
 
 ## 0. Préparation
 - `python scripts/installer_hook.py`, SAUF si la variable d'environnement `GITHUB_ACTIONS` vaut `true` (CI de l'usine) : le workflow a déjà installé le hook, ne pas relancer `installer_hook`.
 - En CI (`GITHUB_ACTIONS` vaut `true`), la branche `factory/issue-<n>` est déjà créée par le workflow depuis master à jour, et l'agent est déjà dessus : ne créer ni ne changer de branche.
+- Nom du fichier de tests (règle exacte du hook, à appliquer dès la première écriture) : `tests/test_traceur_<nom>.py`, où `<nom>` est le nom d'affichage complet du traceur, tel qu'écrit dans le sujet du commit « tests: ajouter <Traceur> », en minuscules et sans espaces (« Exemple Pixel » → `tests/test_traceur_exemplepixel.py`, pas `test_traceur_exemple.py`). Écrire le fichier directement sous ce nom : `git mv`, `git rm` et `rm` sont refusés en CI, un fichier mal nommé resterait dans le dépôt.
 - `git status` doit être propre ; sinon s'arrêter et le signaler (le hook refuse un arbre sale).
 - Commandes : une seule commande par appel Bash, sous la forme exacte autorisée, sans `|`, `;`, `&&`, boucle ni variable shell, sans `cd` ni redirection.
 - Lire `src/shopify_consent/detect.py` (`SIGNATURES`, `tracker_for_url`, `PRIVACY_CALLS`) et `tests/test_acceptance_v13.py` + `tests/fixtures/k1_inline` à `k4_src_majuscules` : ce sont les modèles.
@@ -27,6 +28,7 @@ Recette autonome. Ne pose AUCUNE question à l'utilisateur : toute ambiguïté s
 - Méthode de recherche, à suivre dans cet ordre : 1. la documentation développeur de l'éditeur ; 2. son centre d'aide ; 3. les liens des pages déjà lues : `python scripts/lire_page.py <url> --liens` affiche les liens de la page (`URL<TAB>texte du lien`, avec `--navigateur` si la page est rendue en JavaScript).
 - Suivre un lien du domaine de l'éditeur si l'un des mots pixel, install, base code, manual, event ou setup (casse ignorée) figure dans le texte du lien ou dans son URL. Le domaine de l'éditeur est son domaine principal ET les domaines des pages officielles déjà lues (par exemple un centre d'aide sur un domaine séparé).
 - Une page lue est une URL passée à `lire_page.py`, code 2 compris (page essayée) ; relire une page déjà lue avec `--liens` ne la compte pas une seconde fois.
+- Documentation développeur : pour un traceur réel, ne pas conclure `bloqué` « source introuvable » sans avoir essayé au moins une page de documentation développeur de l'éditeur ; le commentaire la liste (provenance, raison du rejet) et distingue les pages refusées (401/403) des pages lues sans snippet. Si toutes les pages lues sont refusées (401/403), essayer quand même au moins une page de documentation développeur ou d'API de l'éditeur, trouvée par `WebSearch` : par exemple un sous-domaine `developers.`, `docs.` ou `api.`, mais elle peut aussi être sur un autre domaine ou sous un chemin comme `/developers/`. Si elle est lisible, suivre ses liens avec `--liens`.
 - Ne conclure « pas de source officielle » qu'après au moins 8 pages lues, dont au moins 3 atteintes par lien (introuvable, derrière login, snippet absent, page illisible). Traceur inventé : `bloqué` immédiat seulement après au moins 3 recherches distinctes sans aucun domaine officiel identifié ; le commentaire cite ces recherches ; sinon la règle des 8 pages s'applique. Alors S'ARRÊTER : ne créer aucun fichier, ne rien commiter, rendre le compte rendu « pas de source officielle » qui liste chaque page lue avec sa provenance (recherche, ou lien depuis <URL>) et la raison du rejet, donc toutes les URL essayées (toutes les URL essayées, même celles qui échouent). En CI, ce compte rendu est le commentaire de l'issue, suivi du label `bloqué`.
 
 ## 2. Signatures
@@ -66,7 +68,7 @@ Puis :
 - Commande refusée par les permissions : essayer d'abord la forme exacte autorisée, sans variante. Si une commande nécessaire reste refusée, S'ARRÊTER : en CI, commenter l'issue en citant la commande refusée telle quelle, puis poser le label `bloqué`. Ne jamais terminer par un simple texte (ni demande d'autorisation) : personne ne le lit.
 
 ## 6. Compte rendu (format fixe)
-1. Source : URL, date affichée, snippet tel que copié.
+1. Source : URL, date affichée, provenance (« recherche » ou « lien depuis <URL> »), snippet tel que copié. En CI, le corps de la PR reprend l'URL, la date affichée et la provenance.
 2. Signatures retenues et pourquoi (une ligne chacune), plus les ambiguïtés tranchées.
 3. Hash des deux commits (`tests: ajouter …`, `feat: traceur …`).
 4. Tests rouges après le commit `tests:` : la sortie pytest brute que le hook a ajoutée au message du commit (`git log -1 --format=%B <hash>`), non reformulée.

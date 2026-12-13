@@ -106,6 +106,12 @@ jobs:
             sans aucun domaine officiel identifié ; le commentaire cite ces recherches. Sinon la règle des 8 pages s'applique.
             Le commentaire `bloqué` liste chaque page lue avec sa provenance (recherche, ou lien depuis <URL>) et la raison du rejet,
             donc toutes les URL essayées.
+            Documentation développeur : pour un traceur réel, ne conclus jamais `bloqué` « source introuvable » sans avoir essayé
+            au moins une page de documentation développeur de l'éditeur ; le commentaire la liste (provenance, raison du rejet) et distingue
+            les pages refusées (401/403) des pages lues sans snippet.
+            Si toutes les pages lues sont refusées (401/403), essaie quand même au moins une page de documentation développeur ou d'API
+            de l'éditeur, trouvée par WebSearch : par exemple un sous-domaine `developers.`, `docs.` ou `api.`, mais elle peut aussi être
+            sur un autre domaine ou sous un chemin comme `/developers/`. Si elle est lisible, suis ses liens avec `--liens`.
 
             Branche : tu es déjà sur `factory/issue-${{ github.event.issue.number }}`, créée par le workflow depuis master à jour.
             Ne crée ni ne change de branche. Pousse uniquement cette branche
@@ -116,16 +122,20 @@ jobs:
             Commandes : une seule commande par appel Bash, sous la forme exacte autorisée, sans `|`, `;`, `&&`,
             boucle ni variable shell, sans `cd` ni redirection. Une URL par appel de lire_page.py ; sa sortie se lit
             en entier, jamais filtrée par grep, head ou tail.
+            Fichier de tests : `tests/test_traceur_<nom>.py`, où `<nom>` est le nom d'affichage complet du traceur, tel qu'écrit dans le sujet
+            du commit `tests: ajouter <Traceur>`, en minuscules et sans espaces (« Exemple Pixel » → `tests/test_traceur_exemplepixel.py`).
+            Écris le fichier directement sous ce nom : git mv, git rm et rm sont refusés, un fichier mal nommé resterait dans le dépôt.
             Fixtures et tests s'écrivent avec l'outil Write (un appel par fichier), jamais par un script, un heredoc,
             un printf ou un générateur.
 
             Succès : ouvre la PR avec `gh pr create --base master --head factory/issue-${{ github.event.issue.number }}`,
-            corps = « Closes #${{ github.event.issue.number }} », le plan et le compte rendu (hash, sortie de tests brute).
+            corps = « Closes #${{ github.event.issue.number }} », le plan, la source (URL, date affichée et provenance :
+            « recherche » ou « lien depuis <URL> ») et le compte rendu (hash, sortie de tests brute).
             Puis active la fusion automatique avec exactement cette commande, et aucune autre forme de `gh pr merge` :
             `gh pr merge --auto --rebase factory/issue-${{ github.event.issue.number }}`.
             La fusion n'a lieu que si tous les checks requis sont verts.
 
-            Échec (traceur inventé, source officielle introuvable après 8 pages lues, déjà détecté, conflit de domaine, hook refusé deux fois,
+            Échec (traceur inventé, source officielle introuvable après 8 pages lues dont une de documentation développeur, déjà détecté, conflit de domaine, hook refusé deux fois,
             commande nécessaire refusée, issue impossible) :
             n'ouvre aucune PR et ne pousse rien. Commente l'issue avec la raison et toutes les URL essayées
             (`gh issue comment ${{ github.event.issue.number }} --body ...`),
