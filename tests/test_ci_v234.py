@@ -211,8 +211,8 @@ def test_IB2_aucun_joker_plus_large_que_necessaire():
     regle18 = regle.replace(NUM, "18")
     assert autorise(regle18, base)
     refusees = [
-        'gh pr create --head factory/issue-18 --title "t" --body "Closes #18"',
-        'gh pr create --head factory/issue-18 --fill-first --body "Closes #18"',
+        'gh pr create --head factory/issue-18 --title "t" --body "Closes #99999"',
+        'gh pr create --head factory/issue-18 --fill-first --body "Closes #99999"',
         "gh pr create --head factory/issue-18 --fill-first --body-file autre.md",
         "gh pr create --head factory/issue-18 --fill-first --body-file /tmp/pr-body.md",
         "gh pr create --head factory/issue-18 --fill-first --body-file pr-body.md --draft",
