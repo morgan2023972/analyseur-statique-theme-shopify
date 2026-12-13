@@ -19,16 +19,23 @@ depuis <base href> ; seuls http et https sont gardés (ni mailto:, ni javascript
 retiré et les doublons aussi (le premier est gardé) ; rien n'est pris dans <script>, <style> ni <template>. Page sans
 lien : sortie vide, code 0 (un message sur stderr). Incompatible avec --chaine-json (code 2). Même contrôle d'URL, mêmes
 codes d'échec que la lecture du texte.
+PDF : un document PDF (Content-Type application/pdf, ou contenu commençant par %PDF-) est lu avec pypdf, importé
+seulement pour un PDF : le texte des pages, dans l'ordre, sort comme celui d'une page web (--chaine-json s'applique ;
+--liens donne une sortie vide). Code 2 : pypdf absent (pip install pypdf), PDF corrompu, tronqué ou chiffré, PDF sans
+texte (scanné : aucune reconnaissance de caractères), PDF de plus de PAGES_PDF_MAX pages. --navigateur ne lit pas les PDF.
 Refus sans requête (code 2) : URL non https, adresse IP, localhost, nom sans point, identifiants dans l'URL.
 Chaque redirection est contrôlée de la même façon.
 Codes : 0 texte affiché ; 2 tout le reste (URL refusée, 404, 401/403, délai dépassé, page sans texte, type non
-textuel, clé JSON absente, Playwright absent) avec un message sur stderr. Un code 2 compte comme une page essayée.
+textuel, clé JSON absente, Playwright ou pypdf absent, PDF illisible ou sans texte) avec un message sur stderr.
+Un code 2 compte comme une page essayée.
 """
 import argparse
 import codecs
 import http.client
+import io
 import ipaddress
 import json
+import logging
 import os
 import re
 import sys
@@ -46,6 +53,7 @@ PAS_STABLE_S = 0.25
 VARIABLE_HOTE_TEST = "LIRE_PAGE_HOTE_TEST"
 SCHEMAS_LOCAUX_SURS = {"data", "blob", "about"}  # aucune requête réseau
 TAILLE_MAX = 10 * 1024 * 1024
+PAGES_PDF_MAX = 200
 IGNORES = {"script", "style", "template"}
 BLOCS = {"address", "article", "aside", "blockquote", "body", "caption", "dd", "details", "div", "dl", "dt",
          "fieldset", "figcaption", "figure", "footer", "form", "h1", "h2", "h3", "h4", "h5", "h6", "head",
@@ -53,6 +61,8 @@ BLOCS = {"address", "article", "aside", "blockquote", "body", "caption", "dd", "
          "tbody", "td", "tfoot", "th", "thead", "title", "tr", "ul"}
 TYPES_HTML = {"text/html", "application/xhtml+xml"}
 TYPES_BRUTS = {"application/json", "application/javascript", "application/xml", "application/x-javascript"}
+TYPES_PDF = {"application/pdf", "application/x-pdf"}
+ENTETE_PDF = b"%PDF-"
 ETIQUETTE_HEX = re.compile(r"0x[0-9a-f]*")
 
 
@@ -120,7 +130,7 @@ def ouvrir(url, delai):
     opener = urllib.request.build_opener(RedirectionSure())
     req = urllib.request.Request(url, headers={
         "User-Agent": "lire-page/1.0",
-        "Accept": "text/html,application/xhtml+xml,application/json;q=0.8,text/plain;q=0.5",
+        "Accept": "text/html,application/xhtml+xml,application/json;q=0.8,application/pdf;q=0.8,text/plain;q=0.5",
         "Accept-Language": "en,fr;q=0.8",
     })
     return opener.open(req, timeout=delai)
@@ -297,6 +307,8 @@ def lire(url, delai, ouvreur, cle_json=None, liens=False):
     verifier_url(final)  # URL finale, après les redirections
     type_ = reponse.headers.get_content_type()
     octets = lire_corps(reponse, delai)
+    if type_ in TYPES_PDF or octets.startswith(ENTETE_PDF):
+        return "" if liens else sortie_pdf(octets, cle_json)
     texte = decoder(octets, reponse.headers.get_content_charset())
     if type_ in TYPES_HTML:
         if liens:
@@ -307,6 +319,34 @@ def lire(url, delai, ouvreur, cle_json=None, liens=False):
             return ""  # ni HTML ni lien
     else:
         raise ErreurPage(f"type de contenu non textuel : {type_}")
+    return finaliser(texte, cle_json)
+
+
+def texte_de_pdf(octets):
+    """Texte des pages d'un PDF (pypdf, importé ici seulement), pages jointes par un saut de ligne."""
+    try:
+        import pypdf
+    except ImportError:
+        raise ErreurPage("pypdf n'est pas installé : impossible de lire un PDF (pip install pypdf)")
+    logging.getLogger("pypdf").setLevel(logging.ERROR)  # les avertissements de pypdf ne sont pas des erreurs de lecture
+    try:
+        lecteur = pypdf.PdfReader(io.BytesIO(octets))
+        if lecteur.is_encrypted:
+            raise ErreurPage("PDF chiffré : texte illisible")
+        if len(lecteur.pages) > PAGES_PDF_MAX:
+            raise ErreurPage(f"PDF de plus de {PAGES_PDF_MAX} pages : refusé")
+        pages = [page.extract_text() or "" for page in lecteur.pages]
+    except ErreurPage:
+        raise
+    except Exception as e:
+        raise ErreurPage(f"PDF illisible (corrompu, tronqué ou protégé) : {type(e).__name__} : {e}")
+    return "\n".join(pages).replace("\r\n", "\n").replace("\r", "\n")
+
+
+def sortie_pdf(octets, cle_json):
+    texte = texte_de_pdf(octets)
+    if not texte.strip():
+        raise ErreurPage("PDF sans texte (image scannée ? aucune reconnaissance de caractères)")
     return finaliser(texte, cle_json)
 
 

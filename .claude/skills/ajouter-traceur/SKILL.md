@@ -24,6 +24,7 @@ Recette autonome. Ne pose AUCUNE question à l'utilisateur : toute ambiguïté s
 - WebFetch ne sert qu'à chercher (trouver la bonne page) : il résume, il ne donne jamais le texte exact. Pour lire une page, lancer `python scripts/lire_page.py <url>` : sa sortie est le texte exact de la page (code 2 : URL refusée, 404, délai dépassé, page sans texte ; ce code 2 compte comme une page essayée). Une URL par appel ; la sortie se lit en entier, jamais filtrée par grep, head ou tail.
 - Si la page montre le snippet comme une chaîne JSON échappée (exemple de réponse d'API), lancer `python scripts/lire_page.py <url> --chaine-json <clé>` : l'outil décode lui-même la chaîne, ne la décode pas à la main.
 - Si le texte est vide, ressemble à un chargement JavaScript (« Loading », page quasi vide) ou si `lire_page.py` répond « page sans texte », réessayer la même URL avec `--navigateur` (`python scripts/lire_page.py <url> --navigateur`, avec ou sans `--chaine-json <clé>`) : la page est lue dans Chromium, JavaScript exécuté. Un 401/403 reste un échec (aucun contournement) ; il compte comme une page essayée.
+- Un PDF officiel se lit comme une page : `python scripts/lire_page.py <url du PDF>`, sans `--navigateur` (qui ne lit pas les PDF) ; un PDF scanné, corrompu ou sans texte donne le code 2 : page essayée, à compter et à lister comme les autres.
 - Relever : l'URL, la date affichée sur la page (« mis à jour le… » ; à défaut écrire « date non affichée », jamais la date du jour) et le snippet d'installation, recopié depuis la sortie de `lire_page.py` telle quelle : jamais retapé, reformaté ni complété de mémoire.
 - Méthode de recherche, à suivre dans cet ordre : 1. la documentation développeur de l'éditeur ; 2. son centre d'aide ; 3. les liens des pages déjà lues : `python scripts/lire_page.py <url> --liens` affiche les liens de la page (`URL<TAB>texte du lien`, avec `--navigateur` si la page est rendue en JavaScript).
 - Suivre un lien du domaine de l'éditeur si l'un des mots pixel, install, base code, manual, event ou setup (casse ignorée) figure dans le texte du lien ou dans son URL. Le domaine de l'éditeur est son domaine principal ET les domaines des pages officielles déjà lues (par exemple un centre d'aide sur un domaine séparé).
@@ -41,6 +42,8 @@ Deux sources de détection dans `detect.py`, à décider séparément :
 
 ## 3. Tests : commit « tests: ajouter <Traceur> »
 Fixtures et fichier de test s'écrivent avec l'outil Write (un appel par fichier), jamais par un script, un heredoc, un printf ou un générateur.
+
+La fixture 1 est toujours le snippet officiel recopié tel quel. Une fixture adaptée (les autres, quand le snippet ne peut pas servir tel quel) est permise si elle est marquée « adaptée » avec sa raison, dans un commentaire de la fixture ET dans le corps de la PR (« Fixtures adaptées : <nom> : <raison> »).
 
 Créer 4 fixtures sur le modèle de k1–k4, chacune `tests/fixtures/<nom>_N_.../layout/theme.liquid` au même gabarit (doctype, `<head>`, `{{ content_for_layout }}`). Chaque test exige EXACTEMENT 1 trouvaille, avec `traceur == "<Traceur>"` :
 1. `<nom>_1_inline` : le snippet officiel inline, tel que copié. Attendu : exactement 1 trouvaille, traceur `<Traceur>`, statut `non_conditionne`, code 1.
@@ -69,6 +72,7 @@ Puis :
 
 ## 6. Compte rendu (format fixe)
 1. Source : URL, date affichée, provenance (« recherche » ou « lien depuis <URL> »), snippet tel que copié. En CI, le corps de la PR reprend l'URL, la date affichée et la provenance.
+   En CI, le corps de la PR s'écrit avec l'outil Write dans `pr-body.md` (à la racine), jamais en ligne de commande ; la PR s'ouvre avec exactement `gh pr create --head factory/issue-<n> --fill-first --body-file pr-body.md` (le titre vient du premier commit). Ne jamais ajouter `pr-body.md` à un commit. Le corps liste aussi les fixtures adaptées (« Fixtures adaptées : <nom> : <raison> », ou « aucune »).
 2. Signatures retenues et pourquoi (une ligne chacune), plus les ambiguïtés tranchées.
 3. Hash des deux commits (`tests: ajouter …`, `feat: traceur …`).
 4. Tests rouges après le commit `tests:` : la sortie pytest brute que le hook a ajoutée au message du commit (`git log -1 --format=%B <hash>`), non reformulée.

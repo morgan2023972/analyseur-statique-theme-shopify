@@ -60,6 +60,8 @@ jobs:
         run: |
           pip install playwright
           python -m playwright install --with-deps chromium
+      - name: Installer pypdf
+        run: pip install pypdf==7.3.1
       - name: Installer le hook
         run: python scripts/installer_hook.py
       - name: Début du run (horodatage pour le bilan)
@@ -90,6 +92,7 @@ jobs:
             Le snippet que tu écris dans les fixtures est la sortie de lire_page.py recopiée telle quelle :
             ni retapé, ni reformaté, ni complété de mémoire.
             Un code 2 de lire_page.py (URL refusée, 404, délai dépassé, page sans texte) compte comme une page essayée.
+            Un PDF officiel se lit comme une page : `python scripts/lire_page.py <url du PDF>`, sans `--navigateur` (qui ne lit pas les PDF) ; un PDF scanné, corrompu ou sans texte donne le code 2 : page essayée, à compter et à lister comme les autres.
 
             Méthode de recherche de la source, à suivre dans cet ordre :
             1. la documentation développeur de l'éditeur ;
@@ -127,10 +130,15 @@ jobs:
             Écris le fichier directement sous ce nom : git mv, git rm et rm sont refusés, un fichier mal nommé resterait dans le dépôt.
             Fixtures et tests s'écrivent avec l'outil Write (un appel par fichier), jamais par un script, un heredoc,
             un printf ou un générateur.
+            La fixture 1 est toujours le snippet officiel recopié tel quel. Une fixture adaptée (les autres, quand le snippet ne peut pas servir tel quel) est permise si elle est marquée « adaptée » avec sa raison, dans un commentaire de la fixture ET dans le corps de la PR (« Fixtures adaptées : <nom> : <raison> »).
 
-            Succès : ouvre la PR avec `gh pr create --base master --head factory/issue-${{ github.event.issue.number }}`,
-            corps = « Closes #${{ github.event.issue.number }} », le plan, la source (URL, date affichée et provenance :
-            « recherche » ou « lien depuis <URL> ») et le compte rendu (hash, sortie de tests brute).
+            Succès : écris d'abord le corps de la PR avec l'outil Write dans le fichier `pr-body.md` (à la racine du dépôt),
+            jamais en ligne de commande, puis ouvre la PR avec exactement
+            `gh pr create --head factory/issue-${{ github.event.issue.number }} --fill-first --body-file pr-body.md`
+            (le titre vient du premier commit). Ne jamais ajouter `pr-body.md` à un commit : le fichier reste non suivi.
+            Corps = « Closes #${{ github.event.issue.number }} », le plan, la source (URL, date affichée et provenance :
+            « recherche » ou « lien depuis <URL> »), les fixtures adaptées (« Fixtures adaptées : <nom> : <raison> », ou « aucune »)
+            et le compte rendu (hash, sortie de tests brute).
             Puis active la fusion automatique avec exactement cette commande, et aucune autre forme de `gh pr merge` :
             `gh pr merge --auto --rebase factory/issue-${{ github.event.issue.number }}`.
             La fusion n'a lieu que si tous les checks requis sont verts.
@@ -148,7 +156,7 @@ jobs:
             Sinon l'étape finale du workflow commente l'issue, pose bloqué et met le run en rouge.
           claude_args: |
             --permission-mode default
-            --allowedTools "Read,Glob,Grep,Edit,Write,WebFetch,WebSearch,Skill,Bash(git status:*),Bash(git add:*),Bash(git commit:*),Bash(git log:*),Bash(git diff:*),Bash(git push origin factory/issue-${{ github.event.issue.number }}),Bash(python -m pytest:*),Bash(gh issue view:*),Bash(gh pr create:*),Bash(gh pr merge --auto --rebase factory/issue-${{ github.event.issue.number }}),Bash(gh issue comment:*),Bash(gh issue edit:*),Bash(python scripts/lire_page.py:*)"
+            --allowedTools "Read,Glob,Grep,Edit,Write,WebFetch,WebSearch,Skill,Bash(git status:*),Bash(git add:*),Bash(git commit:*),Bash(git log:*),Bash(git diff:*),Bash(git push origin factory/issue-${{ github.event.issue.number }}),Bash(python -m pytest:*),Bash(gh issue view:*),Bash(gh pr create --head factory/issue-${{ github.event.issue.number }} --fill-first --body-file pr-body.md),Bash(gh pr merge --auto --rebase factory/issue-${{ github.event.issue.number }}),Bash(gh issue comment:*),Bash(gh issue edit:*),Bash(python scripts/lire_page.py:*)"
             --disallowedTools "Edit(.github/**),Write(.github/**),Edit(scripts/**),Write(scripts/**),Edit(.claude/**),Write(.claude/**),Bash(git commit --no-verify:*),Bash(git commit -n:*),Bash(git push --force:*),Bash(git push -f:*),Bash(git push origin master:*),Bash(git push origin HEAD:master:*),Bash(git checkout:*),Bash(git switch:*)"
       - name: Trace de l'agent (secrets masqués)
         if: always()
