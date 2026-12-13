@@ -1,4 +1,5 @@
-"""Installe le hook git commit-msg qui lance scripts/verifier.py pour les commits non « tests: ».
+"""Installe le hook git commit-msg : refuse un message avec un mot-clé de fermeture GitHub suivi d'un numéro d'issue
+(scripts/controle_message.py), puis lance scripts/verifier.py pour les commits non « tests: ».
 
 Usage : python scripts/installer_hook.py
 Opère sur le dépôt git du dossier courant. Relancer remplace le hook proprement ;
@@ -25,10 +26,22 @@ if [ ! -x "$PY" ]; then
   exit 1
 fi
 sujet=$(sed -e '/^#/d' -e '/^[[:space:]]*$/d' "$1" | head -n 1)
+# Un message ne ferme jamais d'issue : mot-clé de fermeture suivi d'un numéro réel refusé, quel que soit le préfixe.
+controle() {{
+  if [ -f scripts/controle_message.py ]; then
+    "$PY" scripts/controle_message.py "$1"
+  else
+    echo "scripts/controle_message.py absent : mots-clés de fermeture non contrôlés" >&2
+  fi
+}}
 case "$sujet" in
   "tests: ajouter "*)
-    "$PY" scripts/hook_tests_ajouter.py "$1"
+    "$PY" scripts/hook_tests_ajouter.py "$1" || exit $?
+    controle "$1"
     exit $? ;;
+esac
+controle "$1" || exit $?
+case "$sujet" in
   tests:*) exit 0 ;;
 esac
 if ! git diff --quiet; then
