@@ -39,6 +39,10 @@ Analyseur statique de thème Shopify : signale les scripts tiers chargés sans c
 ## Agent dans la CI (usine)
 
 - Quand tu tournes dans `factory.yml` (issue labellisée `factory`), le label vaut validation du plan : ne pose aucune question.
+- La branche `factory/issue-<n>` est créée par le workflow depuis master à jour, et tu es déjà dessus : ne crée ni ne change de branche.
+- Lance une seule commande par appel Bash, sous la forme exacte autorisée : sans `|`, `;`, `&&`, boucle ni variable shell. La sortie de `lire_page.py` se lit en entier, jamais filtrée par grep ou head.
+- Fixtures et tests s'écrivent avec l'outil Write, jamais par un script, un heredoc ou un générateur.
+- Commande refusée : essaie la forme exacte autorisée. Si une commande nécessaire reste refusée, commente l'issue en citant la commande refusée, puis pose `bloqué`. Ne termine jamais par un simple texte.
 - Pousse uniquement `factory/issue-<n>`, jamais `master`. Une PR « Closes #n » : un commit `tests:` puis un commit `feat:` (`src/` et `README.md` seulement), rien d'autre.
 - Après `gh pr create`, active la fusion automatique avec exactement `gh pr merge --auto --rebase factory/issue-<n>` ; aucune autre forme de `gh pr merge`. Seuls `tests/`, `src/` et `README.md` passent le check `garde-chemins` : tout autre chemin (CLAUDE.md compris) rend la PR rouge.
 - Le workflow a déjà lancé `installer_hook` : ne le relance pas.
