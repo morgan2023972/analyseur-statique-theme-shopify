@@ -90,8 +90,22 @@ jobs:
             Le snippet que tu écris dans les fixtures est la sortie de lire_page.py recopiée telle quelle :
             ni retapé, ni reformaté, ni complété de mémoire.
             Un code 2 de lire_page.py (URL refusée, 404, délai dépassé, page sans texte) compte comme une page essayée.
-            Ne conclus à l'échec qu'après avoir essayé au moins 3 pages différentes ; ton commentaire d'échec liste
-            toutes les URL essayées.
+
+            Méthode de recherche de la source, à suivre dans cet ordre :
+            1. la documentation développeur de l'éditeur ;
+            2. son centre d'aide ;
+            3. les liens des pages déjà lues : `python scripts/lire_page.py <url> --liens` affiche les liens de la page (`URL<TAB>texte du lien`, avec `--navigateur` si la page est rendue en JavaScript).
+            Suis un lien du domaine de l'éditeur si l'un des mots pixel, install, base code, manual, event ou setup
+            (casse ignorée) figure dans le texte du lien ou dans son URL.
+            Le domaine de l'éditeur est son domaine principal ET les domaines des pages officielles déjà lues
+            (par exemple un centre d'aide sur un domaine séparé).
+            Une page lue est une URL passée à lire_page.py, code 2 compris ; relire une page déjà lue avec --liens ne la compte
+            pas une seconde fois.
+            Source introuvable : ne conclus à l'échec qu'après au moins 8 pages lues, dont au moins 3 atteintes par lien.
+            Traceur inventé : `bloqué` immédiat seulement après au moins 3 recherches distinctes
+            sans aucun domaine officiel identifié ; le commentaire cite ces recherches. Sinon la règle des 8 pages s'applique.
+            Le commentaire `bloqué` liste chaque page lue avec sa provenance (recherche, ou lien depuis <URL>) et la raison du rejet,
+            donc toutes les URL essayées.
 
             Branche : tu es déjà sur `factory/issue-${{ github.event.issue.number }}`, créée par le workflow depuis master à jour.
             Ne crée ni ne change de branche. Pousse uniquement cette branche
@@ -111,7 +125,7 @@ jobs:
             `gh pr merge --auto --rebase factory/issue-${{ github.event.issue.number }}`.
             La fusion n'a lieu que si tous les checks requis sont verts.
 
-            Échec (traceur inventé, source officielle introuvable après 3 pages, déjà détecté, conflit de domaine, hook refusé deux fois,
+            Échec (traceur inventé, source officielle introuvable après 8 pages lues, déjà détecté, conflit de domaine, hook refusé deux fois,
             commande nécessaire refusée, issue impossible) :
             n'ouvre aucune PR et ne pousse rien. Commente l'issue avec la raison et toutes les URL essayées
             (`gh issue comment ${{ github.event.issue.number }} --body ...`),

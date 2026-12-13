@@ -1,6 +1,6 @@
 """Lit une page web et affiche son texte exact (UTF-8, fins de ligne LF) : outil de lecture de l'agent de l'usine.
 
-Usage : python scripts/lire_page.py <url https> [--chaine-json CLE] [--delai SECONDES] [--navigateur]
+Usage : python scripts/lire_page.py <url https> [--chaine-json CLE] [--delai SECONDES] [--navigateur] [--liens]
 Contrairement à un résumé, le texte n'est ni reformaté ni réduit : le contenu des blocs <pre> (espaces,
 tabulations, lignes vides) est rendu octet pour octet. <br> donne un saut de ligne ; <script>, <style> et
 les commentaires ne sont pas du texte. Par défaut, aucune exécution de JavaScript.
@@ -13,6 +13,12 @@ LIRE_PAGE_HOTE_TEST=127.0.0.1:<port> (réservé aux tests) : avec --navigateur s
 http://127.0.0.1:<port>/... exacte ; toute autre valeur n'autorise rien.
 --chaine-json CLE : affiche, décodées, les chaînes JSON de valeur de la clé CLE trouvées dans le texte
 (exemples d'API où le snippet est une chaîne échappée : \\n, \\", \\uXXXX), une par occurrence.
+--liens : au lieu du texte, affiche les liens <a href> de la page (statique, ou rendue avec --navigateur), une ligne par
+lien : « URL absolue<TAB>texte du lien » (espaces regroupés). Les URL sont calculées depuis l'URL finale de la page, ou
+depuis <base href> ; seuls http et https sont gardés (ni mailto:, ni javascript:, ni ancre seule) ; le fragment est
+retiré et les doublons aussi (le premier est gardé) ; rien n'est pris dans <script>, <style> ni <template>. Page sans
+lien : sortie vide, code 0 (un message sur stderr). Incompatible avec --chaine-json (code 2). Même contrôle d'URL, mêmes
+codes d'échec que la lecture du texte.
 Refus sans requête (code 2) : URL non https, adresse IP, localhost, nom sans point, identifiants dans l'URL.
 Chaque redirection est contrôlée de la même façon.
 Codes : 0 texte affiché ; 2 tout le reste (URL refusée, 404, 401/403, délai dépassé, page sans texte, type non
@@ -195,6 +201,83 @@ def texte_de_html(texte):
     return "".join(ex.morceaux)
 
 
+class ExtracteurLiens(HTMLParser):
+    """Liens <a href> et premier <base href> d'une page, hors <script>, <style> et <template>."""
+
+    def __init__(self):
+        super().__init__(convert_charrefs=True)
+        self.liens = []  # (href, texte du lien)
+        self.base = None
+        self.ignore = 0
+        self.courant = None  # [href, morceaux de texte] du lien ouvert
+
+    def fermer(self):
+        if self.courant is not None:
+            href, morceaux = self.courant
+            self.liens.append((href, " ".join("".join(morceaux).split())))
+            self.courant = None
+
+    def handle_starttag(self, tag, attrs):
+        if tag in IGNORES:
+            self.ignore += 1
+        elif self.ignore:
+            return
+        elif tag == "base":
+            href = dict(attrs).get("href")
+            if self.base is None and href:
+                self.base = href
+        elif tag == "a":
+            self.fermer()
+            href = dict(attrs).get("href")
+            if href is not None:
+                self.courant = [href, []]
+
+    def handle_endtag(self, tag):
+        if tag in IGNORES:
+            self.ignore = max(0, self.ignore - 1)
+        elif self.ignore:
+            return
+        elif tag == "a":
+            self.fermer()
+
+    def handle_data(self, data):
+        if not self.ignore and self.courant is not None:
+            self.courant[1].append(data)
+
+
+def liens_de_html(html, url_page):
+    """[(URL absolue, texte)] dans l'ordre d'apparition : http(s) seulement, sans fragment, sans doublon."""
+    ex = ExtracteurLiens()
+    ex.feed(html)
+    ex.close()
+    ex.fermer()
+    try:
+        racine = urllib.parse.urljoin(url_page, ex.base) if ex.base else url_page
+    except ValueError:
+        racine = url_page
+    vus, liens = set(), []
+    for href, intitule in ex.liens:
+        href = re.sub(r"[\t\r\n]", "", href).strip()
+        if not href or href.startswith("#"):
+            continue
+        try:
+            absolu = urllib.parse.urldefrag(urllib.parse.urljoin(racine, href))[0].replace(" ", "%20")
+            p = urllib.parse.urlsplit(absolu)
+        except ValueError:
+            continue
+        if p.scheme.lower() not in ("http", "https") or not p.netloc:
+            continue
+        if any(ord(c) <= 32 or ord(c) == 127 for c in absolu) or absolu in vus:
+            continue
+        vus.add(absolu)
+        liens.append((absolu, intitule))
+    return liens
+
+
+def sortie_liens(html, url_page):
+    return "".join(f"{url}\t{intitule}\n" for url, intitule in liens_de_html(html, url_page))
+
+
 def chaines_json(texte, cle):
     """Valeurs décodées des chaînes JSON `"cle": "..."` du texte, dans l'ordre."""
     motif = re.compile(r'"' + re.escape(cle) + r'"\s*:\s*"((?:[^"\\]|\\.)*)"', re.S)
@@ -207,17 +290,21 @@ def chaines_json(texte, cle):
     return valeurs
 
 
-def lire(url, delai, ouvreur, cle_json=None):
+def lire(url, delai, ouvreur, cle_json=None, liens=False):
     verifier_url(url)
     reponse = ouvreur(url, delai)
-    verifier_url(reponse.geturl())  # URL finale, après les redirections
+    final = reponse.geturl()
+    verifier_url(final)  # URL finale, après les redirections
     type_ = reponse.headers.get_content_type()
     octets = lire_corps(reponse, delai)
     texte = decoder(octets, reponse.headers.get_content_charset())
     if type_ in TYPES_HTML:
+        if liens:
+            return sortie_liens(texte, final)
         texte = texte_de_html(texte)
     elif type_.startswith("text/") or type_ in TYPES_BRUTS:
-        pass
+        if liens:
+            return ""  # ni HTML ni lien
     else:
         raise ErreurPage(f"type de contenu non textuel : {type_}")
     return finaliser(texte, cle_json)
@@ -262,7 +349,7 @@ def attendre_stabilite(page, erreur_playwright):
         page.wait_for_timeout(PAS_STABLE_S * 1000)
 
 
-def lire_navigateur(url, delai, cle_json=None):
+def lire_navigateur(url, delai, cle_json=None, liens=False):
     """Lit la page rendue par Chromium headless (Playwright). Le contrôle de l'URL précède tout import."""
     verifier_url_navigateur(url)
     try:
@@ -323,11 +410,14 @@ def lire_navigateur(url, delai, cle_json=None):
                 raise ErreurPage(f"échec de chargement de {url} : {str(e).strip().splitlines()[0]}")
             if reponse is not None and reponse.status >= 400:
                 raise ErreurPage(f"HTTP {reponse.status} pour {url}")
-            if url_refusee(page.url):
-                raise ErreurPage(f"URL finale refusée : {page.url}")
+            final = page.url
+            if url_refusee(final):
+                raise ErreurPage(f"URL finale refusée : {final}")
             html = attendre_stabilite(page, ErreurPlaywright)
         finally:
             navigateur.close()
+    if liens:
+        return sortie_liens(html, final)
     # Le DOM sérialisé garde les retours à la ligne de mise en page autour du contenu : lignes vides de début et de fin retirées.
     texte = texte_de_html(html).replace("\r\n", "\n").replace("\r", "\n").strip("\n")
     return finaliser(texte, cle_json)
@@ -341,17 +431,22 @@ def main(argv=None, sortie=None, ouvreur=None):
                     help=f"délai réseau en secondes (défaut {DELAI} ; {DELAI_NAVIGATEUR} avec --navigateur)")
     ap.add_argument("--navigateur", action="store_true",
                     help="exécute le JavaScript de la page (Chromium headless via Playwright)")
+    ap.add_argument("--liens", action="store_true",
+                    help="affiche les liens de la page (URL absolue, tabulation, texte du lien), un par ligne")
     try:
         args = ap.parse_args(argv)
     except SystemExit as e:
         return e.code if isinstance(e.code, int) else 2
+    if args.liens and args.chaine_json is not None:
+        print("lire_page : --liens et --chaine-json sont incompatibles", file=sys.stderr)
+        return 2
     try:
         if args.navigateur:
             delai = args.delai if args.delai is not None else DELAI_NAVIGATEUR
-            texte = lire_navigateur(args.url, delai, args.chaine_json)
+            texte = lire_navigateur(args.url, delai, args.chaine_json, args.liens)
         else:
             delai = args.delai if args.delai is not None else DELAI
-            texte = lire(args.url, delai, ouvreur or ouvrir, args.chaine_json)
+            texte = lire(args.url, delai, ouvreur or ouvrir, args.chaine_json, args.liens)
     except ErreurPage as e:
         print(f"lire_page : {e}", file=sys.stderr)
         return 2
@@ -361,6 +456,9 @@ def main(argv=None, sortie=None, ouvreur=None):
     except (OSError, http.client.HTTPException, ValueError) as e:
         print(f"lire_page : échec de lecture de {args.url} : {type(e).__name__} : {e}", file=sys.stderr)
         return 2
+    if args.liens and not texte:
+        print("lire_page : aucun lien dans la page" + ("" if args.navigateur else
+              " (si elle est rendue en JavaScript, réessayer avec --navigateur)"), file=sys.stderr)
     flux = sortie if sortie is not None else sys.stdout.buffer
     flux.write(texte.encode("utf-8"))
     flux.flush()
