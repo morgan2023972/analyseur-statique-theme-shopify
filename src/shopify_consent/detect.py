@@ -37,6 +37,7 @@ SIGNATURES = (
     ("Snapchat Pixel", "sc-static.net/scevent.min.js", True),
     ("Klaviyo", "static.klaviyo.com", True),
     ("Reddit Pixel", "redditstatic.com/ads/pixel.js", True),
+    ("Taboola Pixel", "cdn.taboola.com/libtrc/unip/", True),
 )
 
 SHOPIFY_HOSTS = ("cdn.shopify.com", "shopify.com")
@@ -98,6 +99,8 @@ def tracker_for_url(url):
         return "Klaviyo"
     if "redditstatic.com/ads/pixel.js" in u:
         return "Reddit Pixel"
+    if "cdn.taboola.com/libtrc/unip/" in u:
+        return "Taboola Pixel"
     if _hote(url) in CDN_PUBLICS:
         return BIBLIOTHEQUE
     return INCONNU
