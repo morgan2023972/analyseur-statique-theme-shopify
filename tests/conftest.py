@@ -41,9 +41,17 @@ def pytest_configure(config):
     config.addinivalue_line("markers", "scenarios: tests de scripts/scenarios.py contre le faux dépôt de tests/fixtures/w_scenarios/")
     config.addinivalue_line("markers", "navigateur: test de scripts/lire_page.py --navigateur (Playwright + Chromium) ; ignoré sans Playwright hors CI")
     config.addinivalue_line("markers", "reseau_externe: test sur une vraie page web ; ignoré sauf RESEAU_EXTERNE=1 (workflow reseau-externe, hors check requis)")
+    config.addinivalue_line("markers", "pdf: test de lecture d'un PDF par scripts/lire_page.py (pypdf) ; ignoré sans pypdf hors CI")
 
 
 def pytest_collection_modifyitems(config, items):
+    # Tests « pdf » : ils ont besoin de pypdf. Ignorés sur un poste sans pypdf ; en CI (GITHUB_ACTIONS=true)
+    # un pypdf manquant fait échouer le test : jamais de faux vert.
+    if importlib.util.find_spec("pypdf") is None and os.environ.get("GITHUB_ACTIONS") != "true":
+        sans_pypdf = pytest.mark.skip(reason="pypdf absent : tests PDF lancés en CI (verifier.yml)")
+        for item in items:
+            if "pdf" in item.keywords:
+                item.add_marker(sans_pypdf)
     # Tests « navigateur » : ils ont besoin de Playwright + Chromium. Ignorés sur un poste sans Playwright ;
     # en CI (GITHUB_ACTIONS=true) un Playwright manquant fait échouer le test : jamais de faux vert.
     if importlib.util.find_spec("playwright") is None and os.environ.get("GITHUB_ACTIONS") != "true":
