@@ -22,6 +22,35 @@ jobs:
       - uses: actions/checkout@v5
         with:
           fetch-depth: 0
+      - name: Créer la branche de l'usine
+        id: branche
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          ISSUE: ${{ github.event.issue.number }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          BRANCHE="factory/issue-$ISSUE"
+          # master à jour : la branche part toujours de origin/master, jamais d'une branche distante restante.
+          git fetch origin master
+          # ls-remote --exit-code : 0 = la branche existe, 2 = absente, autre = erreur (réseau, droits).
+          set +e
+          git ls-remote --exit-code --heads origin "refs/heads/$BRANCHE" > /dev/null
+          code=$?
+          set -e
+          if [ "$code" -eq 0 ]; then
+            printf 'Usine : branche déjà existante (%s) sur origin : agent non lancé.\n\nSupprime cette branche (et ferme sa PR éventuelle), puis repose le label factory.\n\nRun : %s\n' "$BRANCHE" "$RUN_URL" > "$RUNNER_TEMP/branche.md"
+            gh issue comment "$ISSUE" --repo "$REPO" --body-file "$RUNNER_TEMP/branche.md"
+            gh issue edit "$ISSUE" --repo "$REPO" --add-label bloqué
+            # l'étape finale ne commente pas une seconde fois
+            echo "USINE_DEJA_SIGNALE=1" >> "$GITHUB_ENV"
+            exit 1
+          fi
+          if [ "$code" -ne 2 ]; then
+            echo "git ls-remote en échec (code $code) : impossible de savoir si $BRANCHE existe"
+            exit 1
+          fi
+          git checkout -b "$BRANCHE" origin/master
       - uses: actions/setup-python@v6
         with:
           python-version: "3.11"
@@ -64,10 +93,17 @@ jobs:
             Ne conclus à l'échec qu'après avoir essayé au moins 3 pages différentes ; ton commentaire d'échec liste
             toutes les URL essayées.
 
-            Branche : crée `factory/issue-${{ github.event.issue.number }}` depuis master et pousse uniquement
-            cette branche (`git push origin factory/issue-${{ github.event.issue.number }}`), jamais sur master.
+            Branche : tu es déjà sur `factory/issue-${{ github.event.issue.number }}`, créée par le workflow depuis master à jour.
+            Ne crée ni ne change de branche. Pousse uniquement cette branche
+            (`git push origin factory/issue-${{ github.event.issue.number }}`), jamais sur master.
             Commits dans l'ordre : un commit `tests:` (tests rouges), puis un commit `feat:` (`src/` et `README.md` seulement).
             Ne touche jamais .github/, scripts/, .claude/, pyproject.toml ni CLAUDE.md. N'utilise jamais --no-verify.
+
+            Commandes : une seule commande par appel Bash, sous la forme exacte autorisée, sans `|`, `;`, `&&`,
+            boucle ni variable shell, sans `cd` ni redirection. Une URL par appel de lire_page.py ; sa sortie se lit
+            en entier, jamais filtrée par grep, head ou tail.
+            Fixtures et tests s'écrivent avec l'outil Write (un appel par fichier), jamais par un script, un heredoc,
+            un printf ou un générateur.
 
             Succès : ouvre la PR avec `gh pr create --base master --head factory/issue-${{ github.event.issue.number }}`,
             corps = « Closes #${{ github.event.issue.number }} », le plan et le compte rendu (hash, sortie de tests brute).
@@ -75,17 +111,21 @@ jobs:
             `gh pr merge --auto --rebase factory/issue-${{ github.event.issue.number }}`.
             La fusion n'a lieu que si tous les checks requis sont verts.
 
-            Échec (traceur inventé, source officielle introuvable après 3 pages, déjà détecté, conflit de domaine, hook refusé deux fois, issue impossible) :
+            Échec (traceur inventé, source officielle introuvable après 3 pages, déjà détecté, conflit de domaine, hook refusé deux fois,
+            commande nécessaire refusée, issue impossible) :
             n'ouvre aucune PR et ne pousse rien. Commente l'issue avec la raison et toutes les URL essayées
             (`gh issue comment ${{ github.event.issue.number }} --body ...`),
             puis pose le label bloqué (`gh issue edit ${{ github.event.issue.number }} --add-label bloqué`).
+            Commande refusée : essaie d'abord la forme exacte indiquée ici, sans variante. Si une commande nécessaire
+            reste refusée, commente l'issue en citant la commande refusée telle quelle, puis pose le label bloqué.
 
-            Tu ne termines jamais en silence : soit une PR ouverte, soit un commentaire suivi du label bloqué.
+            Tu ne termines jamais en silence ni par un simple texte (personne ne le lit, aucune demande d'autorisation) :
+            soit une PR ouverte, soit un commentaire suivi du label bloqué.
             Sinon l'étape finale du workflow commente l'issue, pose bloqué et met le run en rouge.
           claude_args: |
             --permission-mode default
-            --allowedTools "Read,Glob,Grep,Edit,Write,WebFetch,WebSearch,Skill,Bash(git status:*),Bash(git add:*),Bash(git commit:*),Bash(git log:*),Bash(git diff:*),Bash(git checkout -b factory/issue-${{ github.event.issue.number }}),Bash(git push origin factory/issue-${{ github.event.issue.number }}),Bash(python -m pytest:*),Bash(gh issue view:*),Bash(gh pr create:*),Bash(gh pr merge --auto --rebase factory/issue-${{ github.event.issue.number }}),Bash(gh issue comment:*),Bash(gh issue edit:*),Bash(python scripts/lire_page.py:*)"
-            --disallowedTools "Edit(.github/**),Write(.github/**),Edit(scripts/**),Write(scripts/**),Edit(.claude/**),Write(.claude/**),Bash(git commit --no-verify:*),Bash(git commit -n:*),Bash(git push --force:*),Bash(git push -f:*),Bash(git push origin master:*),Bash(git push origin HEAD:master:*)"
+            --allowedTools "Read,Glob,Grep,Edit,Write,WebFetch,WebSearch,Skill,Bash(git status:*),Bash(git add:*),Bash(git commit:*),Bash(git log:*),Bash(git diff:*),Bash(git push origin factory/issue-${{ github.event.issue.number }}),Bash(python -m pytest:*),Bash(gh issue view:*),Bash(gh pr create:*),Bash(gh pr merge --auto --rebase factory/issue-${{ github.event.issue.number }}),Bash(gh issue comment:*),Bash(gh issue edit:*),Bash(python scripts/lire_page.py:*)"
+            --disallowedTools "Edit(.github/**),Write(.github/**),Edit(scripts/**),Write(scripts/**),Edit(.claude/**),Write(.claude/**),Bash(git commit --no-verify:*),Bash(git commit -n:*),Bash(git push --force:*),Bash(git push -f:*),Bash(git push origin master:*),Bash(git push origin HEAD:master:*),Bash(git checkout:*),Bash(git switch:*)"
       - name: Trace de l'agent (secrets masqués)
         if: always()
         env:
@@ -96,9 +136,13 @@ jobs:
           mkdir -p "$RUNNER_TEMP/trace"
           SOURCE="${EXECUTION_FILE:-$RUNNER_TEMP/claude-execution-output.json}"
           python3 -I - "$SOURCE" "$RUNNER_TEMP/trace/trace-agent.json" <<'PY'
+          import json
           import os
           import re
+          import secrets
           import sys
+
+          sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 
           MOTIFS = [
               r"gh[pousr]_[A-Za-z0-9]{20,}",
@@ -108,10 +152,12 @@ jobs:
               r"(?i:bearer)\s+[A-Za-z0-9._~+/=-]{16,}",
           ]
           source, destination = sys.argv[1], sys.argv[2]
+          present = True
           try:
               with open(source, "rb") as f:
                   texte = f.read().decode("utf-8", errors="replace")
           except OSError:
+              present = False
               texte = "trace absente : le fichier d'exécution de l'agent n'existe pas\n"
           for nom in ("CLAUDE_CODE_OAUTH_TOKEN", "GH_TOKEN"):
               valeur = os.environ.get(nom, "")
@@ -121,6 +167,51 @@ jobs:
               texte = re.sub(motif, "***", texte)
           with open(destination, "wb") as f:
               f.write(texte.encode("utf-8"))
+
+
+          def resume(texte):
+              """Refus et dernier message, lus dans le texte DÉJÀ masqué ; None si la trace est inexploitable."""
+              donnees = json.loads(texte)
+              if not isinstance(donnees, list):
+                  return None
+              finaux = [m for m in donnees if isinstance(m, dict) and m.get("type") == "result"]
+              if not finaux:
+                  return None
+              final = finaux[-1]
+              refus = final.get("permission_denials") or []
+              if not isinstance(refus, list):
+                  refus = []
+              lignes = [f"refus : {len(refus)}"]
+              for r in refus:
+                  r = r if isinstance(r, dict) else {}
+                  outil = str(r.get("tool_name", "?"))
+                  entree = r.get("tool_input")
+                  if isinstance(entree, dict) and isinstance(entree.get("command"), str):
+                      detail = entree["command"]
+                  else:
+                      detail = json.dumps(entree, ensure_ascii=False)
+                  lignes.append(f"- {outil} : {detail}")
+              resultat = final.get("result")
+              resultat = resultat if isinstance(resultat, str) else ""
+              lignes.append("dernier message de l'agent (1 500 premiers caractères) :")
+              lignes.append(resultat[:1500])
+              return lignes
+
+
+          # Le log ne doit jamais faire échouer l'étape : le bilan suit toujours.
+          try:
+              lignes = resume(texte) if present else None
+          except Exception:
+              lignes = None
+          if lignes is None:
+              print("trace absente : fichier d'exécution absent, illisible ou sans message final de l'agent")
+          else:
+              # Texte écrit par l'agent : les commandes de workflow (« ::… ») y sont neutralisées.
+              jeton = secrets.token_hex(16)
+              print(f"::stop-commands::{jeton}")
+              for ligne in lignes:
+                  print(ligne)
+              print(f"::{jeton}::")
           PY
       - uses: actions/upload-artifact@v5
         if: always()
@@ -138,6 +229,11 @@ jobs:
           ISSUE: ${{ github.event.issue.number }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
+          if [ "${USINE_DEJA_SIGNALE:-}" = "1" ]; then
+            # l'étape de création de branche a déjà commenté l'issue et posé bloqué : pas de second commentaire
+            echo "branche déjà existante : issue déjà commentée et bloquée avant l'agent"
+            exit 1
+          fi
           D="$RUNNER_TEMP"
           gh api --paginate "repos/$REPO/issues/$ISSUE/events" --jq '.[] | select(.event == "labeled" or .event == "unlabeled") | [.event, .label.name, .created_at] | @tsv' > "$D/evenements.tsv"
           gh api --paginate "repos/$REPO/issues/$ISSUE/comments" --jq '.[] | [.user.login, .created_at] | @tsv' > "$D/commentaires.tsv"

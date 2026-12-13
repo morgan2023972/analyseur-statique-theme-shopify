@@ -11,14 +11,16 @@ Recette autonome. Ne pose AUCUNE question à l'utilisateur : toute ambiguïté s
 
 ## 0. Préparation
 - `python scripts/installer_hook.py`, SAUF si la variable d'environnement `GITHUB_ACTIONS` vaut `true` (CI de l'usine) : le workflow a déjà installé le hook, ne pas relancer `installer_hook`.
+- En CI (`GITHUB_ACTIONS` vaut `true`), la branche `factory/issue-<n>` est déjà créée par le workflow depuis master à jour, et l'agent est déjà dessus : ne créer ni ne changer de branche.
 - `git status` doit être propre ; sinon s'arrêter et le signaler (le hook refuse un arbre sale).
+- Commandes : une seule commande par appel Bash, sous la forme exacte autorisée, sans `|`, `;`, `&&`, boucle ni variable shell, sans `cd` ni redirection.
 - Lire `src/shopify_consent/detect.py` (`SIGNATURES`, `tracker_for_url`, `PRIVACY_CALLS`) et `tests/test_acceptance_v13.py` + `tests/fixtures/k1_inline` à `k4_src_majuscules` : ce sont les modèles.
 - Si `<Traceur>` figure déjà dans `SIGNATURES` ou dans `tracker_for_url`, S'ARRÊTER sans rien créer ni commiter : compte rendu « déjà détecté » (avec la ligne trouvée).
 
 ## 1. Source officielle (obligatoire)
 - Si l'issue ou la demande donne une URL, la lire ; sans URL fournie, chercher soi-même la page officielle qui contient le snippet : `WebSearch` (nom de l'éditeur + « install pixel/tag/snippet »), puis `WebFetch` sur les pages du domaine de l'éditeur. Noter chaque URL essayée.
 - Trouver la documentation d'installation sur le domaine de l'éditeur lui-même (son site ou son centre d'aide). Les guides tiers (blogs, agences, forums, Stack Overflow, intégrateurs, annuaires) sont INTERDITS comme source.
-- WebFetch ne sert qu'à chercher (trouver la bonne page) : il résume, il ne donne jamais le texte exact. Pour lire une page, lancer `python scripts/lire_page.py <url>` : sa sortie est le texte exact de la page (code 2 : URL refusée, 404, délai dépassé, page sans texte ; ce code 2 compte comme une page essayée).
+- WebFetch ne sert qu'à chercher (trouver la bonne page) : il résume, il ne donne jamais le texte exact. Pour lire une page, lancer `python scripts/lire_page.py <url>` : sa sortie est le texte exact de la page (code 2 : URL refusée, 404, délai dépassé, page sans texte ; ce code 2 compte comme une page essayée). Une URL par appel ; la sortie se lit en entier, jamais filtrée par grep, head ou tail.
 - Si la page montre le snippet comme une chaîne JSON échappée (exemple de réponse d'API), lancer `python scripts/lire_page.py <url> --chaine-json <clé>` : l'outil décode lui-même la chaîne, ne la décode pas à la main.
 - Si le texte est vide, ressemble à un chargement JavaScript (« Loading », page quasi vide) ou si `lire_page.py` répond « page sans texte », réessayer la même URL avec `--navigateur` (`python scripts/lire_page.py <url> --navigateur`, avec ou sans `--chaine-json <clé>`) : la page est lue dans Chromium, JavaScript exécuté. Un 401/403 reste un échec (aucun contournement) ; il compte comme une page essayée.
 - Relever : l'URL, la date affichée sur la page (« mis à jour le… » ; à défaut écrire « date non affichée », jamais la date du jour) et le snippet d'installation, recopié depuis la sortie de `lire_page.py` telle quelle : jamais retapé, reformaté ni complété de mémoire.
@@ -33,6 +35,8 @@ Deux sources de détection dans `detect.py`, à décider séparément :
 - Expliquer chaque choix en UNE ligne dans le compte rendu.
 
 ## 3. Tests : commit « tests: ajouter <Traceur> »
+Fixtures et fichier de test s'écrivent avec l'outil Write (un appel par fichier), jamais par un script, un heredoc, un printf ou un générateur.
+
 Créer 4 fixtures sur le modèle de k1–k4, chacune `tests/fixtures/<nom>_N_.../layout/theme.liquid` au même gabarit (doctype, `<head>`, `{{ content_for_layout }}`). Chaque test exige EXACTEMENT 1 trouvaille, avec `traceur == "<Traceur>"` :
 1. `<nom>_1_inline` : le snippet officiel inline, tel que copié. Attendu : exactement 1 trouvaille, traceur `<Traceur>`, statut `non_conditionne`, code 1.
 2. `<nom>_2_src` : balise `<script src="…">` avec le domaine de chargement (protocole-relatif si le snippet officiel l'est). Attendu : exactement 1 trouvaille, traceur `<Traceur>`, statut `non_conditionne`, code 1.
@@ -52,10 +56,11 @@ Puis :
 - Vérifier : `python -m pytest -v` entièrement vert.
 - `git add src README.md` puis `git commit -m "feat: traceur <Traceur>"`. Le hook (verifier.py) doit l'accepter.
 
-## 5. Si le hook refuse
+## 5. Si le hook ou une commande refuse
 - Lire le message. Corriger UNIQUEMENT `src/` ou `README.md`, re-indexer, recommitter.
 - Après 2 refus : S'ARRÊTER et signaler (messages du hook inclus).
 - Ne jamais modifier un test après son commit ; ne jamais utiliser `--no-verify` ni `-n`.
+- Commande refusée par les permissions : essayer d'abord la forme exacte autorisée, sans variante. Si une commande nécessaire reste refusée, S'ARRÊTER : en CI, commenter l'issue en citant la commande refusée telle quelle, puis poser le label `bloqué`. Ne jamais terminer par un simple texte (ni demande d'autorisation) : personne ne le lit.
 
 ## 6. Compte rendu (format fixe)
 1. Source : URL, date affichée, snippet tel que copié.
