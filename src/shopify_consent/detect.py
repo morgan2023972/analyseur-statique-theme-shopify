@@ -38,6 +38,7 @@ SIGNATURES = (
     ("Klaviyo", "static.klaviyo.com", True),
     ("Reddit Pixel", "redditstatic.com/ads/pixel.js", True),
     ("Taboola Pixel", "cdn.taboola.com/libtrc/unip/", True),
+    ("Criteo OneTag", "dynamic.criteo.com/js/ld/ld.js", True),
 )
 
 SHOPIFY_HOSTS = ("cdn.shopify.com", "shopify.com")
@@ -101,6 +102,8 @@ def tracker_for_url(url):
         return "Reddit Pixel"
     if "cdn.taboola.com/libtrc/unip/" in u:
         return "Taboola Pixel"
+    if "dynamic.criteo.com/js/ld/ld.js" in u:
+        return "Criteo OneTag"
     if _hote(url) in CDN_PUBLICS:
         return BIBLIOTHEQUE
     return INCONNU
