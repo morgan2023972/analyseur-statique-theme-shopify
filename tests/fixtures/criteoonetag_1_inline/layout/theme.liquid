@@ -1,0 +1,22 @@
+<!doctype html>
+<html>
+<head>
+<script type="text/javascript" src="//dynamic.criteo.com/js/ld/ld.js?a=#####" async></script>
+<script type="text/javascript">
+  window.criteo_q = window.criteo_q || [];
+  window.criteo_q.push(
+    { event: "setAccount", account: "12345" }, // Your partner ID
+    { event: "setRetailerVisitorId", id: "0193553C0A39937F23FC" }, // Guest user ID
+    { event: "setSiteType", type: "d" }, // Device type
+    {
+      event: "viewHome",
+      page_id: "viewHomeDesktop", // Platform-specific page ID
+      store_id: "1537" // Store-specific ID
+    }
+  );
+</script>
+</head>
+<body>
+{{ content_for_layout }}
+</body>
+</html>

@@ -1,0 +1,17 @@
+<!doctype html>
+<html>
+<head>
+<script type="text/javascript">
+  window.Shopify.customerPrivacy.analyticsProcessingAllowed();
+  var ld = document.createElement("script");
+  ld.async = true;
+  ld.src = "//dynamic.criteo.com/js/ld/ld.js?a=12345";
+  document.getElementsByTagName("head")[0].appendChild(ld);
+  window.criteo_q = window.criteo_q || [];
+  window.criteo_q.push({ event: "setAccount", account: "12345" });
+</script>
+</head>
+<body>
+{{ content_for_layout }}
+</body>
+</html>
