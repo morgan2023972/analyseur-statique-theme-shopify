@@ -306,7 +306,7 @@ def test_GD4_tableau_sources_officielles_des_cmp():
     readme = (ROOT / "README.md").read_text(encoding="utf-8")
     assert "### Sources officielles des CMP" in readme
     rows = {r[0]: " ".join(r[1:]) for r in _lignes_tableau_cmp()}
-    assert set(rows) == {"Cookiebot", "OneTrust"}
+    assert set(rows) == {"Cookiebot", "OneTrust", "Usercentrics", "iubenda", "Didomi"}  # étendu en V2.5
     assert erreurs_sources(rows, set(rows)) == []
     for nom, texte in rows.items():
         assert len(re.findall(r"https://[^\s)]+", texte)) == 1, nom
@@ -318,7 +318,7 @@ def test_GD4_chaque_cmp_du_code_a_une_source():
     from shopify_consent.model import CMPS
     rows = {r[0] for r in _lignes_tableau_cmp()}
     assert CMPS == {COOKIEBOT, ONETRUST}
-    assert {c.removeprefix("CMP (").removesuffix(")") for c in CMPS} == rows
+    assert {c.removeprefix("CMP (").removesuffix(")") for c in CMPS} <= rows  # V2.5 : le tableau couvre aussi les CMP en blocage manuel
 
 
 # ---------- README et CLAUDE.md ----------
