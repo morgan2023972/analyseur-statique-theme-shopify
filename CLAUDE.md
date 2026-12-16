@@ -35,6 +35,7 @@ Analyseur statique de thème Shopify : signale les scripts tiers chargés sans c
 - Installe le hook avec `python scripts/installer_hook.py` avant de travailler.
 - Ne jamais contourner le hook (--no-verify interdit).
 - Un test ne suppose jamais un ordre que le critère ne fixe pas.
+- Tout traceur que l'outil sait nommer a une entrée dans `src/shopify_consent/web/catalogue.py` (nom affiché au client, catégorie, description d'une ligne), ajoutée dans le commit `feat:` avec `src/` : le test JG1 de `tests/test_web_v28.py` échoue sinon. Textes simples, sans jargon ni méthode de correction.
 - Un test d'étape de workflow exécute son bloc `run:` sous le shell de GitHub (bash -eo pipefail, lancé avec `--noprofile --norc`) avec de faux outils en tête du PATH, pas seulement sa logique Python.
 - Un message de commit ne contient jamais un mot-clé de fermeture (close, fix, resolve et leurs formes, avec `#n` ou `propriétaire/dépôt#n`) suivi d'un numéro d'issue réel : GitHub ferme l'issue au push sur master. Le hook commit-msg refuse un tel message, quel que soit le préfixe, et neutralise ceux de la sortie pytest qu'il recopie pour `tests: ajouter` (le dièse devient `＃`). Dans un exemple de test, utiliser 99999 ou 0 ; avant tout commit dont le message recopie une sortie de tests, vérifier par recherche qu'aucun n'y figure.
 

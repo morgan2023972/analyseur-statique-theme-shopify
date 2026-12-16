@@ -15,7 +15,7 @@ Recette autonome. Ne pose AUCUNE question à l'utilisateur : toute ambiguïté s
 - Nom du fichier de tests (règle exacte du hook, à appliquer dès la première écriture) : `tests/test_traceur_<nom>.py`, où `<nom>` est le nom d'affichage complet du traceur, tel qu'écrit dans le sujet du commit « tests: ajouter <Traceur> », en minuscules et sans espaces (« Exemple Pixel » → `tests/test_traceur_exemplepixel.py`, pas `test_traceur_exemple.py`). Écrire le fichier directement sous ce nom : `git mv`, `git rm` et `rm` sont refusés en CI, un fichier mal nommé resterait dans le dépôt.
 - `git status` doit être propre ; sinon s'arrêter et le signaler (le hook refuse un arbre sale).
 - Commandes : une seule commande par appel Bash, sous la forme exacte autorisée, sans `|`, `;`, `&&`, boucle ni variable shell, sans `cd` ni redirection.
-- Lire `src/shopify_consent/detect.py` (`SIGNATURES`, `tracker_for_url`, `PRIVACY_CALLS`) et `tests/test_acceptance_v13.py` + `tests/fixtures/k1_inline` à `k4_src_majuscules` : ce sont les modèles.
+- Lire `src/shopify_consent/detect.py` (`SIGNATURES`, `tracker_for_url`, `PRIVACY_CALLS`), `src/shopify_consent/web/catalogue.py` (`TRACEURS`, `CATEGORIES`) et `tests/test_acceptance_v13.py` + `tests/fixtures/k1_inline` à `k4_src_majuscules` : ce sont les modèles.
 - Si `<Traceur>` figure déjà dans `SIGNATURES` ou dans `tracker_for_url`, S'ARRÊTER sans rien créer ni commiter : compte rendu « déjà détecté » (avec la ligne trouvée).
 
 ## 1. Source officielle (obligatoire)
@@ -61,7 +61,8 @@ Puis :
 - Dès ce commit : `tests/` est gelé. Si un test paraît faux, s'arrêter et signaler.
 
 ## 4. Implémentation : commit « feat: traceur <Traceur> »
-- `src/shopify_consent/detect.py` : ajouter le tuple dans `SIGNATURES` (après le dernier traceur, ordre d'affichage) ET la branche correspondante dans `tracker_for_url()` (comparaison sur `url.lower()`). Rien d'autre.
+- `src/shopify_consent/detect.py` : ajouter le tuple dans `SIGNATURES` (après le dernier traceur, ordre d'affichage) ET la branche correspondante dans `tracker_for_url()` (comparaison sur `url.lower()`). Rien d'autre dans ce fichier.
+- `src/shopify_consent/web/catalogue.py` : ajouter l'entrée du traceur dans `TRACEURS`, clé = nom d'affichage exact de `SIGNATURES` ; valeur `Traceur("<nom affiché au client>", "<catégorie>", "<description d'une ligne>")`. Catégorie parmi celles de `CATEGORIES` (publicite, audience, sessions, emailing, balises). Texte simple, sans jargon, sans conclusion juridique, sans méthode de correction. Le test JG1 de `tests/test_web_v28.py` échoue sans cette entrée.
 - `README.md` : ajouter le traceur à la liste « Traceurs nommés », à la règle des signatures inline, et sa source officielle (URL + date affichée). Toute limite connue (ex. appel inline non retenu, traceur chargé via un autre) va dans « Limites connues ».
 - Vérifier : `python -m pytest -v` entièrement vert.
 - `git add src README.md` puis `git commit -m "feat: traceur <Traceur>"`. Le hook (verifier.py) doit l'accepter.
@@ -75,7 +76,7 @@ Puis :
 ## 6. Compte rendu (format fixe)
 1. Source : URL, date affichée, provenance (« recherche » ou « lien depuis <URL> »), snippet tel que copié. En CI, le corps de la PR reprend l'URL, la date affichée et la provenance.
    En CI, le corps de la PR s'écrit avec l'outil Write dans `pr-body.md` (à la racine), jamais en ligne de commande ; la PR s'ouvre avec exactement `gh pr create --head factory/issue-<n> --fill-first --body-file pr-body.md` (le titre vient du premier commit). Ne jamais ajouter `pr-body.md` à un commit. Aucun message de commit ne contient de mot-clé de fermeture (Closes, Fixes, Resolves) suivi d'un numéro : seul `pr-body.md` porte « Closes #n ». Le corps liste aussi les fixtures adaptées (« Fixtures adaptées : <nom> : <raison> », ou « aucune »).
-2. Signatures retenues et pourquoi (une ligne chacune), plus les ambiguïtés tranchées.
+2. Signatures retenues et pourquoi (une ligne chacune), plus les ambiguïtés tranchées, et l'entrée du catalogue (nom affiché, catégorie, description).
 3. Hash des deux commits (`tests: ajouter …`, `feat: traceur …`).
 4. Tests rouges après le commit `tests:` : la sortie pytest brute que le hook a ajoutée au message du commit (`git log -1 --format=%B <hash>`), non reformulée.
 5. Sortie complète de `python scripts/verifier.py <hash du commit tests: ajouter …>` (code attendu 0), non reformulée. Sauf si `GITHUB_ACTIONS` vaut `true` : en CI, ne pas lancer verifier.py complet (la CI de la PR le lance) ; écrire « CI de la PR » à la place.
