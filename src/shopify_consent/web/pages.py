@@ -5,6 +5,7 @@ from urllib.parse import quote
 
 from .. import cli
 from ..settings import apps_cmp
+from . import catalogue, outils
 
 CSS = """
 body { font-family: system-ui, sans-serif; margin: 2rem auto; max-width: 70rem; padding: 0 1rem; color: #1b1b1b; }
@@ -18,6 +19,12 @@ td.url { word-break: break-all; font-family: ui-monospace, monospace; }
 label { display: block; margin: 0.8rem 0 0.2rem; font-weight: bold; }
 input[type=text] { width: 100%; max-width: 40rem; padding: 0.3rem; }
 button { margin-top: 1rem; padding: 0.4rem 1.2rem; }
+textarea { width: 100%; max-width: 40rem; min-height: 3.5rem; }
+select { padding: 0.2rem; }
+.outil { border: 1px solid #bbb; border-radius: 4px; padding: 0.4rem 1rem 0.8rem; margin: 1rem 0; }
+.outil.barre h3 { text-decoration: line-through; color: #777; }
+.aide { color: #555; font-size: 0.9rem; }
+.alerte { color: #8a1c1c; font-weight: bold; }
 """
 
 
@@ -50,9 +57,11 @@ def formulaire(jeton, erreur=None, valeurs=None):
         f'<label for="client">Client</label>\n<input type="text" id="client" name="client" value="{e(v.get("client", ""))}">\n'
         f'<label for="boutique">Boutique (nom ou URL)</label>\n'
         f'<input type="text" id="boutique" name="boutique" value="{e(v.get("boutique", ""))}">\n'
-        f'<label for="chemin">Dossier du thème (chemin)</label>\n'
+        '<p class="aide">Choisissez une seule source : un dossier OU un fichier zip. Le dossier à donner est celui qui '
+        'contient layout, sections et snippets.</p>\n'
+        f'<label for="chemin">Chemin d\'un dossier de thème (à coller depuis l\'Explorateur)</label>\n'
         f'<input type="text" id="chemin" name="chemin" value="{e(v.get("chemin", ""))}">\n'
-        '<label for="zip">ou fichier zip du thème</label>\n'
+        '<label for="zip">ou fichier zip du thème (bouton)</label>\n'
         '<input type="file" id="zip" name="zip" accept=".zip">\n'
         '<button type="submit">Analyser</button>\n</form>')
     return squelette("Nouvelle analyse", corps, jeton)
@@ -97,7 +106,7 @@ def _liste(classe, titre, items):
     return f'<h2>{e(titre)}</h2>\n<ul class="{classe}">\n{lis}\n</ul>'
 
 
-def rapport(en, jeton):
+def rapport(en, jeton, ann=None, raison_ann=None, exports=()):
     if en.rapport is None:
         corps = (f"<h1>Rapport illisible</h1>\n<p>{e(en.client_dir)} / {e(en.nom)}</p>\n"
                  f'<p class="illisible">illisible : {e(en.raison)}</p>')
@@ -127,4 +136,92 @@ def rapport(en, jeton):
     parties.append(_liste("non-analyses", "Non analysés",
                           [f"{u['fichier']} : {u['raison']}" for u in a["non_analyses"]]))
     parties.append(f'<p class="resume">{e(cli.ligne_resume(a))}</p>')
+    if ann is not None:
+        parties.append(_annotations(en, a, jeton, ann, raison_ann, exports))
     return squelette("Rapport", "\n".join(p for p in parties if p), jeton)
+
+
+def _options(valeurs, libelles, courant):
+    return "".join(f'<option value="{e(v)}"{" selected" if v == courant else ""}>{e(libelles.get(v, v))}</option>'
+                   for v in valeurs)
+
+
+def _base(en, jeton, action):
+    return (f"/rapport/{quote(en.client_dir, safe='')}/{quote(en.nom, safe='')}/{action}"
+            f"?jeton={quote(jeton, safe='')}")
+
+
+def _formulaire_outil(en, jeton, et):
+    o = et.outil
+    return (
+        f'<form method="post" action="{e(_base(en, jeton, "annoter"))}">\n'
+        f'<input type="hidden" name="cible" value="{e(o.cle)}">\n'
+        f'<label>Verdict <select name="verdict">{_options(catalogue.VERDICTS, catalogue.LIBELLES_VERDICT, et.verdict)}'
+        "</select></label>\n"
+        f'<label>Priorité <select name="priorite">{_options(catalogue.PRIORITES, catalogue.LIBELLES_PRIORITE, et.priorite)}'
+        "</select></label>\n"
+        f'<label>Nom affiché <input type="text" name="nom" value="{e(et.nom)}"></label>\n'
+        f'<label>Pourquoi c\'est un risque (texte client)<textarea name="pourquoi">{e(et.pourquoi)}</textarea></label>\n'
+        f'<label>Ce qui doit changer (texte client)<textarea name="que_faire">{e(et.que_faire)}</textarea></label>\n'
+        f'<label>Note interne (jamais montrée au client)<textarea name="note_interne">{e(et.note_interne)}'
+        "</textarea></label>\n"
+        '<button type="submit">Enregistrer</button>\n</form>')
+
+
+def _bloc_outil(en, jeton, et):
+    o = et.outil
+    classe = "outil barre" if et.section == "faux" else "outil"
+    situation = catalogue.SITUATIONS.get(et.situation, "Annexe")
+    if o.manuelle:
+        meta = f"Outil ajouté à la main · {situation}"
+    else:
+        meta = f"{situation} · {len(o.lignes)} ligne(s) · {o.traceur}"
+    suppression = (f'<form method="post" action="{e(_base(en, jeton, "supprimer"))}">'
+                   f'<input type="hidden" name="id" value="{e(o.cle)}"><button type="submit">Supprimer cet outil</button>'
+                   "</form>\n") if o.manuelle else ""
+    return (f'<section class="{classe}" data-cle="{e(o.cle)}">\n<h3>{e(et.nom)}</h3>\n'
+            f'<p class="meta">{e(meta)} · verdict : {e(et.verdict)}</p>\n'
+            + _formulaire_outil(en, jeton, et) + suppression + "</section>")
+
+
+def _annotations(en, analyse, jeton, ann, raison_ann, exports):
+    base = f"/rapport/{quote(en.client_dir, safe='')}/{quote(en.nom, safe='')}"
+    parties = ["<h2>Outils et version client</h2>",
+               f'<p><a href="{e(base)}/client" target="_blank" rel="noopener">Ouvrir la version client '
+               "(nouvel onglet)</a></p>"]
+    if raison_ann:
+        parties.append(f'<p class="alerte">annotations illisibles : {e(raison_ann)}</p>\n'
+                       "<p>Les annotations et l'export sont désactivés tant que le fichier annotations.json n'est pas "
+                       "réparé ou supprimé.</p>")
+        return "\n".join(parties)
+    for et in outils.etats(analyse, ann):
+        parties.append(_bloc_outil(en, jeton, et))
+    r = ann["rapport"]
+    parties.append(
+        "<h2>Rapport client</h2>\n"
+        f'<form method="post" action="{e(_base(en, jeton, "annoter"))}">\n<input type="hidden" name="cible" value="rapport">\n'
+        f'<label>Réalisé par <input type="text" name="realise_par" value="{e(r.get("realise_par", ""))}"></label>\n'
+        f'<label>Conclusion (affichée sous le résumé)<textarea name="conclusion">{e(r.get("conclusion", ""))}</textarea></label>\n'
+        f'<label>Prochaine étape<textarea name="prochaine_etape">'
+        f'{e(r.get("prochaine_etape") or catalogue.PROCHAINE_ETAPE)}</textarea></label>\n'
+        '<button type="submit">Enregistrer</button>\n</form>')
+    categories = {c: catalogue.CATEGORIES[c].libelle for c in catalogue.CATEGORIES_MANUELLES}
+    parties.append(
+        "<h2>Ajouter un outil constaté</h2>\n"
+        f'<form method="post" action="{e(_base(en, jeton, "ajouter"))}">\n'
+        '<label>Nom affiché <input type="text" name="nom" value=""></label>\n'
+        f'<label>Catégorie <select name="categorie">{_options(catalogue.CATEGORIES_MANUELLES, categories, "publicite")}'
+        "</select></label>\n"
+        f'<label>Situation <select name="situation">{_options(tuple(catalogue.SITUATIONS), catalogue.SITUATIONS, "avant")}'
+        "</select></label>\n"
+        '<label>Pourquoi (vide : texte de la catégorie)<textarea name="pourquoi"></textarea></label>\n'
+        '<label>Ce qui doit changer (vide : texte de la catégorie)<textarea name="que_faire"></textarea></label>\n'
+        '<label>Note interne<textarea name="note_interne"></textarea></label>\n'
+        '<button type="submit">Ajouter</button>\n</form>')
+    liens = "\n".join(f'<li><a href="{e(base)}/export/{quote(n, safe="")}">{e(n)}</a></li>' for n in exports)
+    parties.append(
+        "<h2>Exports</h2>\n"
+        f'<form method="post" action="{e(_base(en, jeton, "exporter"))}"><button type="submit">'
+        "Enregistrer la version client</button></form>\n"
+        + (f'<ul class="exports">\n{liens}\n</ul>' if liens else "<p>Aucun export pour l'instant.</p>"))
+    return "\n".join(parties)

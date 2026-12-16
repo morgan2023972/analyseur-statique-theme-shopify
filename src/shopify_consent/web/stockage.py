@@ -14,6 +14,7 @@ from .archive import Refus
 RESERVES = {"CON", "PRN", "AUX", "NUL"} | {f"COM{i}" for i in range(1, 10)} | {f"LPT{i}" for i in range(1, 10)}
 PREFIXE_TRAVAIL = ".en-cours-"
 LONGUEUR_MAX = 60
+INVITATION = "Choisissez le dossier qui contient layout, sections et snippets."
 
 
 def nom_dossier(texte, boutique=False):
@@ -70,13 +71,18 @@ def analyser_et_stocker(donnees, verrou, maintenant, client, boutique, chemin, f
             racine = archive.extraire(octets, travail / "theme")
         else:
             racine = Path(chemin)
+            try:
+                if racine.is_dir():
+                    racine = archive.racine_theme(racine)  # JA1 : dossier extrait dans un dossier du même nom
+            except OSError:
+                pass
             theme_ref = str(racine.resolve())
         try:
             d = cli.resultat(racine)
         except OSError as e:
             raise Refus(f"erreur : lecture du thème impossible ({e.strerror or e})") from None
         if "erreur" in d:
-            raise Refus(f"erreur : {d['erreur']}")
+            raise Refus(f"erreur : {d['erreur']} {INVITATION}")
         rapport = {
             "format": "rapport-v1", "client": client, "boutique": boutique,
             "date": date.isoformat(timespec="seconds"),

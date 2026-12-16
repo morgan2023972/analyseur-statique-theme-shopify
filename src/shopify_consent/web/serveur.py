@@ -7,12 +7,14 @@ import threading
 from datetime import datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import parse_qs, quote, unquote, urlsplit
+from urllib.parse import parse_qs, unquote, urlsplit
 
-from . import formulaire, pages, stockage
+from . import annotations, client, exports, formulaire, pages, stockage
 from .archive import Refus
 
-LIMITE_REQUETE = 50 * 1024 * 1024  # plafond du corps d'une requête (le zip compressé)
+LIMITE_REQUETE = 50 * 1024 * 1024  # plafond du corps d'une requête d'analyse (le zip compressé)
+LIMITE_FORMULAIRE = 1024 * 1024  # plafond du corps d'un formulaire d'annotation
+ACTIONS = ("annoter", "ajouter", "supprimer", "exporter")
 
 
 class Serveur(ThreadingHTTPServer):
@@ -52,8 +54,8 @@ class Gestionnaire(BaseHTTPRequestHandler):
 
     # ----- réponses
 
-    def _envoyer(self, statut, page, entetes=None):
-        octets = page.encode("utf-8")
+    def _envoyer(self, statut, page, entetes=None, octets=None):
+        octets = page.encode("utf-8") if octets is None else octets
         self.send_response(statut)
         self.send_header("Content-Type", "text/html; charset=utf-8")
         self.send_header("Content-Length", str(len(octets)))
@@ -74,6 +76,24 @@ class Gestionnaire(BaseHTTPRequestHandler):
         hote = (self.headers.get("Host") or "").strip().lower()
         return hote in (f"127.0.0.1:{port}", f"localhost:{port}")
 
+    @staticmethod
+    def _decouper(chemin):
+        """/rapport/<client>/<rapport>[/<action>[/<fichier>]] -> segments décodés, ou None."""
+        if not chemin.startswith("/rapport/"):
+            return None
+        segments = chemin[len("/rapport/"):].split("/")
+        if not 2 <= len(segments) <= 4:
+            return None
+        return [unquote(s) for s in segments]
+
+    def _page_rapport(self, dossier):
+        """Vue technique : le rapport V2.7 enrichi des annotations (si le rapport est lisible)."""
+        entree = stockage.lire_rapport(dossier)
+        if entree.rapport is None:
+            return pages.rapport(entree, self.server.jeton)
+        ann, raison = annotations.lire(dossier)
+        return pages.rapport(entree, self.server.jeton, ann, raison, exports.lister(dossier))
+
     # ----- GET
 
     def do_GET(self):
@@ -85,13 +105,26 @@ class Gestionnaire(BaseHTTPRequestHandler):
             return self._envoyer(200, pages.accueil(stockage.lister(self.server.donnees), jeton))
         if chemin == "/nouveau":
             return self._envoyer(200, pages.formulaire(jeton))
-        if chemin.startswith("/rapport/"):
-            segments = chemin[len("/rapport/"):].split("/")
-            if len(segments) == 2:
-                dossier = stockage.trouver(self.server.donnees, unquote(segments[0]), unquote(segments[1]))
-                if dossier is not None:
-                    return self._envoyer(200, pages.rapport(stockage.lire_rapport(dossier), jeton))
+        segments = self._decouper(chemin)
+        if segments:
+            dossier = stockage.trouver(self.server.donnees, segments[0], segments[1])
+            if dossier is not None:
+                if len(segments) == 2:
+                    return self._envoyer(200, self._page_rapport(dossier))
+                if segments[2] == "client" and len(segments) == 3:
+                    return self._apercu(dossier)
+                if segments[2] == "export" and len(segments) == 4:
+                    octets = exports.lire(dossier, segments[3])
+                    if octets is not None:
+                        return self._envoyer(200, "", octets=octets)
         self._erreur(404, "Page introuvable", "Cette page n'existe pas.")
+
+    def _apercu(self, dossier):
+        entree = stockage.lire_rapport(dossier)
+        if entree.rapport is None:
+            return self._envoyer(200, pages.rapport(entree, self.server.jeton))
+        ann, raison = annotations.lire(dossier)
+        self._envoyer(200, client.document_client(entree, ann, avertissement=raison))
 
     # ----- POST
 
@@ -99,7 +132,12 @@ class Gestionnaire(BaseHTTPRequestHandler):
         if not self._hote_autorise():
             return self._erreur(400, "Requête refusée", "hôte non autorisé")
         url = urlsplit(self.path)
-        if url.path != "/analyser":
+        segments = self._decouper(url.path)
+        if url.path == "/analyser":
+            limite, action = LIMITE_REQUETE, None
+        elif segments and len(segments) == 3 and segments[2] in ACTIONS:
+            limite, action = LIMITE_FORMULAIRE, segments[2]
+        else:
             return self._erreur(404, "Page introuvable", "Cette page n'existe pas.")
         longueur = self.headers.get("Content-Length")
         if longueur is None:
@@ -110,14 +148,23 @@ class Gestionnaire(BaseHTTPRequestHandler):
                 raise ValueError
         except ValueError:
             return self._erreur(400, "Requête refusée", "Content-Length invalide")
-        if longueur > LIMITE_REQUETE:
-            return self._erreur(413, "Requête trop grosse", "requête trop grosse : 50 Mo au plus (fichier zip compressé)")
+        if longueur > limite:
+            return self._erreur(413, "Requête trop grosse", f"requête trop grosse : {limite // (1024 * 1024)} Mo au plus"
+                                + (" (fichier zip compressé)" if action is None else ""))
         corps = self.rfile.read(longueur)  # lu en entier avant de répondre
         jeton = (parse_qs(url.query).get("jeton") or [""])[0]
         if not secrets.compare_digest(jeton.encode("utf-8"), self.server.jeton.encode("utf-8")):
             return self._erreur(403, "Accès refusé", "jeton absent ou incorrect")
         if len(corps) < longueur:
             return self._erreur(400, "Requête refusée", "corps de requête incomplet")
+        if action is None:
+            return self._analyser(corps)
+        dossier = stockage.trouver(self.server.donnees, segments[0], segments[1])
+        if dossier is None:
+            return self._erreur(404, "Page introuvable", "Ce rapport n'existe pas.")
+        self._annotation(dossier, action, corps)
+
+    def _analyser(self, corps):
         try:
             champs, fichier_zip = formulaire.decoder(corps, self.headers.get("Content-Type", ""))
         except formulaire.FormulaireInvalide as e:
@@ -131,3 +178,35 @@ class Gestionnaire(BaseHTTPRequestHandler):
         except Exception as e:  # une analyse ne doit jamais faire tomber le serveur
             return self._erreur(500, "Erreur interne", f"{type(e).__name__} : {e}")
         self._envoyer(303, "", {"Location": pages.url_rapport(client_dir, nom, self.server.jeton)})
+
+    def _annotation(self, dossier, action, corps):
+        entree = stockage.lire_rapport(dossier)
+        if entree.rapport is None:
+            return self._erreur(409, "Rapport illisible", f"illisible : {entree.raison}")
+        try:
+            champs = {k: v[0] for k, v in parse_qs(corps.decode("utf-8"), keep_blank_values=True).items()}
+        except UnicodeDecodeError:
+            return self._erreur(400, "Requête refusée", "formulaire illisible : UTF-8 attendu")
+        try:
+            with self.server.verrou:  # lecture, modification et écriture d'un seul tenant
+                ann, raison = annotations.lire(dossier)
+                if raison:
+                    return self._erreur(409, "Annotations illisibles", f"annotations illisibles : {raison}")
+                if action == "exporter":
+                    document = client.document_client(entree, ann, navigation=False)
+                    exports.exporter(dossier, document, self.server.maintenant(), threading.Lock())
+                else:
+                    if action == "annoter":
+                        nouveau = annotations.annoter(ann, entree.analyse, champs)
+                    elif action == "ajouter":
+                        nouveau = annotations.ajouter(ann, champs)
+                    else:
+                        nouveau = annotations.supprimer(ann, champs)
+                    annotations.ecrire(dossier, nouveau)
+        except Refus as e:
+            return self._erreur(400, "Valeur refusée", str(e))
+        except OSError as e:
+            return self._erreur(500, "Écriture impossible", f"écriture impossible ({e.strerror or e})")
+        except Exception as e:  # jamais de plantage du serveur
+            return self._erreur(500, "Erreur interne", f"{type(e).__name__} : {e}")
+        self._envoyer(303, "", {"Location": pages.url_rapport(dossier.parent.name, dossier.name, self.server.jeton)})

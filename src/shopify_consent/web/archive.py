@@ -87,9 +87,12 @@ def extraire(octets, dossier):
 
 
 def racine_theme(dossier):
+    """Dossier du thème : `dossier` s'il a layout/ ; sinon son unique sous-dossier (hors __MACOSX) qui a layout/
+    (zip ou dossier extrait dans un dossier du même nom) ; sinon `dossier`."""
+    dossier = Path(dossier)
     if (dossier / "layout").is_dir():
         return dossier
     entrees = [p for p in dossier.iterdir() if p.name != "__MACOSX"]  # __MACOSX : ajouté par le Finder de macOS
-    if len(entrees) == 1 and entrees[0].is_dir():
+    if len(entrees) == 1 and entrees[0].is_dir() and (entrees[0] / "layout").is_dir():
         return entrees[0]
     return dossier
