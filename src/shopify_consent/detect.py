@@ -1,10 +1,11 @@
 """Détection des scripts tiers dans un fichier .liquid (texte statique, aucune exécution)."""
 import re
+from dataclasses import replace
 from urllib.parse import parse_qs, urlparse
 
 from .liquid import mask_liquid_comments
-from .model import (BIBLIOTHEQUE, CMP_COOKIEBOT, CMP_ONETRUST, CONDITIONNE, GOOGLE_ADS, GOOGLE_NON_IDENTIFIE, INCONNU,
-                    NON_CONDITIONNE, Finding)
+from .model import (BIBLIOTHEQUE, CMP_AUTO, CMP_COOKIEBOT, CMP_ONETRUST, CONDITIONNE, GOOGLE_ADS, GOOGLE_NON_IDENTIFIE,
+                    HORS_CODE_1, INCONNU, NON_CONDITIONNE, Finding)
 
 SCRIPT_RE = re.compile(r"<script\b([^>]*)>(.*?)</script\s*>", re.S | re.I)
 ATTR_RE = re.compile(r"""([\w:-]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+)))?""")
@@ -31,6 +32,13 @@ FUNCTION_RE = re.compile(r"(?<![\w$.])function(?:\s*\*\s*|\s+)([A-Za-z_$][\w$]*)
 # Un « / » qui suit l'un de ces caractères ou mots ouvre un littéral regex, sinon c'est une division.
 REGEX_APRES_CAR = frozenset("(,=:[!&|?{};+-*%<>~^")
 REGEX_APRES_MOT = frozenset({"return", "typeof", "case", "in", "of", "delete", "void", "throw", "new", "else", "do"})
+
+# (b) CMP en blocage manuel (liste fermée) ; valeurs comparées sans casse, classes séparées par des blancs.
+ONETRUST_CLASSE_RE = re.compile(r"optanon-category-c\d")
+IUBENDA_CLASSES = frozenset({"_iub_cs_activate", "_iub_cs_activate-inline"})
+DIDOMI_ATTRS = ("data-vendor", "data-vendor-raw", "data-purposes")
+# Attributs qui portent l'URL d'une balise : src, et l'URL suspendue par iubenda.
+ATTRS_URL = ("src", "data-suppressedsrc", "suppressedsrc")
 
 # Scripts de CMP eux-mêmes (hôte exact, casse ignorée) : nommés, hors code 1.
 HOTES_CMP = {
@@ -149,6 +157,36 @@ def _attrs(attr_text):
         val = m.group(2) if m.group(2) is not None else m.group(3) if m.group(3) is not None else m.group(4)
         attrs[m.group(1).lower()] = val if val is not None else ""
     return attrs
+
+
+def _valeur(attrs, nom):
+    return attrs.get(nom, "").strip().lower()
+
+
+def _marquage_cmp(attrs):
+    """(b) : la balise porte le marquage de blocage manuel d'une CMP de la liste fermée."""
+    type_ = _valeur(attrs, "type")
+    classes = attrs.get("class", "").lower().split()
+    if type_ == "text/plain":
+        return ("data-cookieconsent" in attrs or "data-category" in attrs  # Cookiebot
+                or any(ONETRUST_CLASSE_RE.match(c) for c in classes)       # OneTrust
+                or bool(_valeur(attrs, "data-usercentrics"))               # Usercentrics
+                or any(c in IUBENDA_CLASSES for c in classes))             # iubenda
+    if type_ == "didomi/javascript":
+        return any(_valeur(attrs, a) for a in DIDOMI_ATTRS)               # Didomi
+    return False
+
+
+def _uc_auto(attrs):
+    """(d) : chargement de Cookiebot (consent.cookiebot.com/uc.js) en blocage automatique."""
+    src = attrs.get("src")
+    if src is None or _valeur(attrs, "data-blockingmode") != "auto" or _hote(src) != "consent.cookiebot.com":
+        return False
+    u = src.strip()
+    try:
+        return urlparse("https:" + u if u.startswith("//") else u).path == "/uc.js"
+    except ValueError:
+        return False
 
 
 def _blank_html_comments(text):
@@ -302,18 +340,25 @@ def analyze(text, relpath):
     def line_of(pos):
         return text.count("\n", 0, pos) + 1
 
+    balise = {}  # id(trouvaille) -> (début de sa balise, data-cookieconsent="ignore") : pour la règle (d)
+    zone_auto = None  # (d) : fin de la première balise uc.js en blocage automatique
+
     # 1 et 3 : balises <script>
     for m in SCRIPT_RE.finditer(text):
         attrs = _attrs(m.group(1))
         body = m.group(2)
         line = line_of(m.start())
-        type_ = attrs.get("type", "").lower()
-        cmp_ = type_ == "text/plain" and ("data-cookieconsent" in attrs or "data-category" in attrs)
-        status = CONDITIONNE if cmp_ else NON_CONDITIONNE
-        src = attrs.get("src")
-        if src is not None:
-            if is_external(src):
-                findings.append(Finding(relpath, line, src, tracker_for_url(src), status))
+        if zone_auto is None and _uc_auto(attrs):
+            zone_auto = m.end()
+        ignore = _valeur(attrs, "data-cookieconsent") == "ignore"
+        status = CONDITIONNE if _marquage_cmp(attrs) else NON_CONDITIONNE
+        urls_balise = list(dict.fromkeys(attrs[a] for a in ATTRS_URL if attrs.get(a) is not None))
+        if urls_balise:
+            for src in urls_balise:
+                if is_external(src):
+                    f = Finding(relpath, line, src, tracker_for_url(src), status)
+                    balise[id(f)] = (m.start(), ignore)
+                    findings.append(f)
             continue
         juge = []  # calculé à la demande : une seule fois par bloc
 
@@ -358,6 +403,8 @@ def analyze(text, relpath):
                 bloc.append(Finding(relpath, line, url, tracker, statut_a(pos)))
         if len(bloc) == 1 and bloc[0].traceur == "GA4" and bloc[0].url_ou_signature == "gtag(":
             gtag_seuls.append(bloc[0])
+        for f in bloc:
+            balise[id(f)] = (m.start(), ignore)
         findings.extend(bloc)
 
     # 2 : filtre script_tag sur URL littérale externe
@@ -367,12 +414,24 @@ def analyze(text, relpath):
             continue
         url = m.group(2)
         if is_external(url):
-            findings.append(Finding(relpath, line_of(m.start()), url, tracker_for_url(url), NON_CONDITIONNE))
+            f = Finding(relpath, line_of(m.start()), url, tracker_for_url(url), NON_CONDITIONNE)
+            balise[id(f)] = (m.start(), False)
+            findings.append(f)
 
     # DB : une balise Google = une trouvaille (src gtag/js + bloc dont gtag( est la seule signature, même statut)
     statuts_src = {f.statut for f in findings if "googletagmanager.com/gtag/js" in f.url_ou_signature.lower()}
     retirer = {id(f) for f in gtag_seuls if f.statut in statuts_src}
     findings = [f for f in findings if id(f) not in retirer]
+
+    # (d) : après uc.js en blocage automatique, une trouvaille non conditionnée devient « à vérifier »
+    # (hors bibliothèques CDN et scripts de CMP, hors balises data-cookieconsent="ignore").
+    if zone_auto is not None:
+        def auto(f):
+            debut, ignore = balise[id(f)]
+            if f.statut == NON_CONDITIONNE and f.traceur not in HORS_CODE_1 and debut >= zone_auto and not ignore:
+                return replace(f, statut=CONDITIONNE, condition=CMP_AUTO)
+            return f
+        findings = [auto(f) for f in findings]
 
     findings.sort(key=lambda f: (f.fichier, f.ligne, f.url_ou_signature))
     return findings

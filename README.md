@@ -22,16 +22,16 @@ Sans installation : `PYTHONPATH=src python -m shopify_consent ./mon-theme`.
 
 Texte (défaut) : une ligne par trouvaille, `fichier:ligne  traceur  url_ou_signature  [statut]`,
 puis, s'il y en a, `apps actives (non analysées) : handle1, handle2`, puis les fichiers « non analysés » avec la raison.
-Une trouvaille conditionnée par une app de bannière cookies porte `[conditionné par app CMP <handle> (à vérifier)]`.
+Une trouvaille conditionnée par une app de bannière cookies porte `[conditionné par app CMP <handle> (à vérifier)]`, et une trouvaille placée après Cookiebot en blocage automatique `[conditionné par blocage auto Cookiebot (à vérifier)]`.
 Le résumé final précise `(dont N bibliothèque(s) CDN, hors code 1)` quand il y en a, `(dont K script(s) de CMP, hors code 1)` pour les scripts de CMP, et `(dont N bibliothèque(s) CDN et K script(s) de CMP, hors code 1)` quand il y a les deux.
 
 `--json` : `{"trouvailles": [{fichier, ligne, url_ou_signature, traceur, statut[, condition]}], "non_analyses": [{fichier, raison}], "apps_actives": [handle, …], "code_sortie": n}`.
-Statuts : `conditionne` / `non_conditionne`. La clé `condition` n'existe que pour une trouvaille conditionnée par une app de bannière cookies : elle vaut alors `app_cmp_a_verifier`.
+Statuts : `conditionne` / `non_conditionne`. La clé `condition` n'existe que pour une trouvaille conditionnée « à vérifier » : elle vaut `app_cmp_a_verifier` (app de bannière cookies, règle (c)) ou `cmp_auto_a_verifier` (Cookiebot en blocage automatique, règle (d)).
 `apps_actives` est toujours présente : handles des apps activées en app embed, triés, sans doublon (`[]` sans `config/settings_data.json`).
 
 ## Ce qui est détecté
 
-1. `<script src>` vers un domaine non Shopify (hors `cdn.shopify.com`, `asset_url`, URL relatives, `shop.url`/`shop.domain`).
+1. `<script src>` vers un domaine non Shopify (hors `cdn.shopify.com`, `asset_url`, URL relatives, `shop.url`/`shop.domain`). Les attributs `data-suppressedsrc` et `suppressedsrc` (URL d'un script bloqué par iubenda, sans `src`) sont lus comme une `src`, avec ou sans marquage : une balise qui porte plusieurs de ces attributs donne une trouvaille par URL distincte, et le corps d'une balise qui a une de ces URL n'est pas lu.
 2. Filtre `script_tag` appliqué à une URL littérale externe.
 3. Script inline sans `src` contenant `fbq(`, `gtag(`, `GTM-`, `ttq.`, `static.hotjar.com` (Hotjar), `clarity.ms/tag` (Clarity) `t.contentsquare.net` (Contentsquare) `s.pinimg.com/ct/core.js` (Pinterest) `bat.bing.com/bat.js` (Microsoft UET), `sc-static.net/scevent.min.js` (Snapchat Pixel), `static.klaviyo.com` (Klaviyo), `redditstatic.com/ads/pixel.js` (Reddit Pixel), `cdn.taboola.com/libtrc/unip/` (Taboola Pixel) ou `dynamic.criteo.com/js/ld/ld.js` (Criteo OneTag). Pour ces traceurs, la signature affichée est donc le domaine détecté dans le snippet officiel.
 4. Script inline qui crée un `<script>` par `createElement('script')` et lui donne une URL **littérale** externe, par `.src = "https://…"` ou `.setAttribute('src', 'https://…')` : trouvaille à l'URL écrite (« tiers non identifié » si le domaine est inconnu). Une chaîne suivie d'une concaténation (`'…/gtm.js?id=' + i`, `"https://" + hote`) n'est pas une URL littérale ; une URL de la boutique (`asset_url`, `cdn.shopify.com`) est ignorée ; une URL vers un traceur déjà détecté dans le même bloc ne crée pas de seconde trouvaille.
@@ -75,8 +75,11 @@ Un test vérifie que chaque traceur de `SIGNATURES` a une URL https dans ce tabl
 |---|---|
 | Cookiebot | https://www.cookiebot.com/en/developer/ (date non affichée) |
 | OneTrust | https://developer.onetrust.com/onetrust/docs/content-security-policy-cdn (Updated about 1 year ago) |
+| Usercentrics | https://support.usercentrics.com/hc/en-us/articles/19446626144540-Direct-implementation-and-markup-guide (Updated September 25, 2026) |
+| iubenda | https://www.iubenda.com/en/help/1229-manual-tagging-blocking-cookies (date non affichée) |
+| Didomi | https://developers.didomi.io/cmp/web-sdk/third-parties/no-tag-manager (Last updated 2 years ago) |
 
-Un test exige une URL https par CMP nommée dans le code (`CMPS`), comme pour les traceurs.
+Un test exige une URL https par CMP nommée dans le code (`CMPS`), comme pour les traceurs, et exactement ces cinq lignes avec une date (ou « date non affichée »). Les marquages de blocage viennent aussi d'autres pages officielles lues : OneTrust https://developer.onetrust.com/onetrust/docs/facebook-pixel (Updated 11 months ago, `class="optanon-category-C0002"`) et Cookiebot https://support.cookiebot.com/hc/en-us/articles/11438730619804-How-does-auto-blocking-work (Updated July 16, 2026, blocage automatique).
 
 Un script est **conditionné** si :
 - (a) script inline : chaque occurrence de sa signature est conditionnée. Un **appel de consentement** est l'un de `customerPrivacy.analyticsProcessingAllowed(`, `customerPrivacy.marketingAllowed(`, `customerPrivacy.userCanBeTracked(`, `customerPrivacy.saleOfDataAllowed(` ; plus, dans un bloc `<script>` qui contient `visitorConsentCollected`, une lecture `.detail.analyticsAllowed`, `.detail.marketingAllowed` ou `.detail.saleOfDataAllowed`. `preferencesProcessingAllowed(` et `.detail.preferencesAllowed` n'en sont pas (mauvaise finalité). Les appels sont cherchés dans le code du bloc, hors chaînes, commentaires `//` et `/* */`, gabarits et balises Liquid. Une occurrence est conditionnée :
@@ -85,8 +88,18 @@ Un script est **conditionné** si :
 
   Une trouvaille inline est `conditionne` seulement si TOUTES les occurrences de sa signature dans le bloc le sont (pour une URL de `createElement`, toutes ses affectations).
   Aucun `if`/`unless`/`elsif`/`else` Liquid ne vaut consentement ; un script avec `src` externe n'est jamais conditionné par (a) ;
-- (b) `type="text/plain"` avec un attribut de CMP (`data-cookieconsent` ou `data-category`) ;
-- (c) **à vérifier** : une app de bannière cookies est active en app embed (handle contenant `cookie`, `gdpr`, `consent` ou `privacy`, casse ignorée). Toute trouvaille non conditionnée (hors bibliothèque sur CDN public et script de CMP) devient `conditionne`, avec `"condition": "app_cmp_a_verifier"` en JSON et la mention `[conditionné par app CMP <handle> (à vérifier)]` en texte. Une trouvaille déjà conditionnée par (a) ou (b) n'a ni la clé ni la mention. Une app désactivée ou un `settings_data.json` illisible ne conditionne rien.
+- (b) une balise `<script>` porte le marquage de blocage manuel d'une CMP de la liste fermée (valeurs d'attribut et de `type` comparées sans casse, classes séparées par des blancs) :
+  - Cookiebot : `type="text/plain"` + `data-cookieconsent` ou `data-category` ;
+  - OneTrust : `type="text/plain"` + une classe qui commence par `optanon-category-C` suivie d'au moins un chiffre (`optanon-category-C0002`, `optanon-category-C0002-C0003-C0005`) ;
+  - Usercentrics : `type="text/plain"` + `data-usercentrics` non vide ;
+  - iubenda : `type="text/plain"` + classe `_iub_cs_activate` ou `_iub_cs_activate-inline` (scripts qui utilisent `document.write`) ;
+  - Didomi : `type="didomi/javascript"` + `data-vendor`, `data-vendor-raw` ou `data-purposes` non vide.
+
+  Le marquage sans son `type` ne conditionne rien, ni `class="optanon-category"` ou `optanon-category-` sans `C` et chiffre, ni un attribut vide. Un `type="{{ … }}"` est indécidable : non conditionné. Une balise dont l'URL est dans `data-suppressedsrc` / `suppressedsrc` est jugée comme une `src` ;
+- (d) **à vérifier** : Cookiebot en blocage automatique. Dans un fichier, la première balise `<script>` dont la `src` a l'hôte `consent.cookiebot.com` et le chemin `/uc.js`, avec `data-blockingmode="auto"` (casse ignorée), ouvre une zone qui court jusqu'à la fin du fichier. Toute trouvaille non conditionnée dont la balise (ou le filtre `script_tag`) COMMENCE après la fin de cette balise devient `conditionne`, avec `"condition": "cmp_auto_a_verifier"` en JSON et ` [conditionné par blocage auto Cookiebot (à vérifier)]` en texte. Sont exclues : les bibliothèques sur CDN public, les scripts de CMP (dont « CMP (Cookiebot) » elle-même) et les balises qui portent `data-cookieconsent="ignore"`. Un script placé avant `uc.js`, un `uc.js` sans `data-blockingmode` ou en `manual`, et un autre fichier ne changent rien ;
+- (c) **à vérifier** : une app de bannière cookies est active en app embed (handle contenant `cookie`, `gdpr`, `consent` ou `privacy`, casse ignorée). Toute trouvaille non conditionnée (hors bibliothèque sur CDN public et script de CMP) devient `conditionne`, avec `"condition": "app_cmp_a_verifier"` en JSON et la mention `[conditionné par app CMP <handle> (à vérifier)]` en texte. Une trouvaille déjà conditionnée par (a), (b) ou (d) n'a pas la condition (c). Une app désactivée ou un `settings_data.json` illisible ne conditionne rien.
+
+Ordre d'application : (a) et (b) par balise, puis (d) par fichier, puis (c). (d) et (c) ne touchent que les trouvailles encore non conditionnées : une trouvaille a donc au plus une condition, et si (d) et (c) s'appliquent à la même, c'est `cmp_auto_a_verifier`. Un fichier dont le Liquid est mal fermé est non analysé : aucune trouvaille ni condition pour ce fichier.
 
 ### Casse
 
@@ -96,7 +109,7 @@ Les signatures de code (`fbq(`, `gtag(`, `GTM-`, `ttq.`) sont sensibles à la ca
 ### Comportements ratifiés
 
 - Un appel de consentement placé dans un AUTRE bloc `<script>` que la signature ne conditionne pas : non conditionné.
-- `type="text/plain"` sans attribut de CMP (`data-cookieconsent`, `data-category`) : non conditionné.
+- `type="text/plain"` sans marquage de CMP de la liste (b) : non conditionné.
 - Un traceur dans la branche principale d'un `if` Liquid est non conditionné : aucun `if` Liquid ne conditionne.
 
 Chaque fichier est jugé isolément : les `render` ne sont pas suivis.
@@ -119,7 +132,12 @@ Le code 2 prime sur le code 1 ; les trouvailles restent affichées.
 - La règle (a) est une recherche de texte, sans analyse des blocs JS (seul un masquage approximatif des chaînes, commentaires, regex et gabarits sert à repérer les accolades). Un appel placé après le test de consentement mais dans son `else` (repli « API absente → on charge quand même »), ou dans un `if` inversé, est vu comme conditionné.
 - **Fonctions : déclarations seulement.** Seules les déclarations `function nom(…) { … }` sont suivies : pas `var nom = function`, les fonctions fléchées, les méthodes ni les appels indirects (`nom.call(`, `setTimeout(nom)`) ; un traceur dans l'une d'elles est jugé par sa seule position. Les appels imbriqués ne sont pas remontés : avec `function load(){ fbq(…) }`, `function go(){ load(); }` puis `if (consentement) { go(); }`, l'appel `load()` est placé avant le consentement, donc `fbq(` est non conditionné. Un appel précédé d'un point (`window.nom()`) compte comme un appel. Un `${…}` dans un gabarit est masqué avec lui.
 - **Consent Mode v2.** `gtag('consent', 'default', …)` ne conditionne rien : le script Google se charge quand même (l'appel `gtag(` reste la signature GA4).
-- **CMP : noms seulement.** Seuls les scripts de chargement Cookiebot (`consent.cookiebot.com`) et OneTrust (`cdn.cookielaw.org`) sont nommés, à l'hôte exact ; d'autres hôtes des mêmes éditeurs (par exemple `cookie-cdn.1trust.app`, cité par la documentation OneTrust) restent « tiers non identifié ». Leur présence ne dit rien du blocage réel des autres scripts : le blocage automatique (`data-blockingmode="auto"`, `OtAutoBlock.js`) et le blocage manuel (OneTrust `optanon-category`, Usercentrics, iubenda, Didomi, CookieYes, `type="{{ variable }}"`) ne sont pas reconnus (prévu en V2.5).
+- **CMP : noms seulement.** Seuls les scripts de chargement Cookiebot (`consent.cookiebot.com`) et OneTrust (`cdn.cookielaw.org`) sont nommés, à l'hôte exact ; d'autres hôtes des mêmes éditeurs (par exemple `cookie-cdn.1trust.app`, cité par la documentation OneTrust) restent « tiers non identifié ». Leur présence ne dit rien du blocage réel des autres scripts. Le blocage automatique d'OneTrust (`OtAutoBlock.js`) n'est pas reconnu.
+- **Cookiebot en blocage automatique : « à vérifier ».** Cookiebot ne bloque que les éléments qu'il reconnaît (liste de traceurs connus, résultat des scans du domaine) : un script inconnu ou de paiement placé après `uc.js` est marqué conditionné (`cmp_auto_a_verifier`) sans preuve. Tout ce qui est chargé avant `uc.js` n'est pas bloqué, et l'outil ne lit que l'ordre des balises dans le fichier. Chaque fichier est jugé seul : un snippet rendu après `uc.js` (`render`) n'en profite pas. Seule la première balise `uc.js` en `data-blockingmode="auto"` ouvre la zone, et seulement par `src` (pas un chargement par `createElement`). Les `data-cookieconsent` autres que `ignore` ne changent rien à (d).
+- **`type` calculé en Liquid.** `type="{{ … }}"` (par exemple `type="{{ script_type }}"`) est indécidable statiquement : non conditionné, même avec une classe OneTrust ou un attribut Usercentrics.
+- **CookieYes et CMP hors liste.** `data-cookieyes` sans `text/plain`, et toute CMP hors de la liste fermée de la règle (b) (Cookiebot, OneTrust, Usercentrics, iubenda, Didomi), ne sont pas reconnus : leurs scripts restent non conditionnés.
+- **Le marquage est cru sur parole.** La catégorie (`C0002` d'OneTrust, `data-iub-purposes` d'iubenda, `data-vendor` de Didomi, nom du service d'Usercentrics) n'est pas comparée à la finalité du traceur : un pixel publicitaire marqué « statistiques » est vu comme conditionné. `data-iub-purposes` n'est pas lu.
+- **Didomi : `snippet` et `didomi/html`.** Seules les balises `<script type="didomi/javascript">` sont lues ; un élément `type="didomi/html"` (hors balise script) ou un snippet servi par un gestionnaire de balises n'est pas vu. Les variantes `suppressedsrc` / `_iub_cs_activate-inline` / `data-vendor-raw` / `data-purposes` viennent des pages officielles lues, sans test sur du code de thème réel.
 - **Appels `hj(` / `clarity(` seuls.** Ces signatures ont été supprimées (faux négatifs sur les snippets officiels, identifiants ambigus) :
   un `hj('event', …)` ou `clarity('set', …)` sans le snippet de chargement dans le même bloc n'est plus détecté. Un traceur chargé via GTM n'est pas vu non plus.
 - Dawn v16.2.0 (copie figée dans `tests/fixtures/e1_dawn/`) est analysé sans trouvaille ; les autres thèmes ne sont pas vérifiés.

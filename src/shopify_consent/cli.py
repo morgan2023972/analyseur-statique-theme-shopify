@@ -6,12 +6,11 @@ from pathlib import Path
 
 from .detect import analyze
 from .liquid import LiquidSyntaxError, check_blocks
-from .model import APP_CMP, BIBLIOTHEQUE, CMPS, CONDITIONNE, NON_CONDITIONNE, Unanalyzed
+from .model import APP_CMP, BIBLIOTHEQUE, CMP_AUTO, CMPS, CONDITIONNE, HORS_CODE_1, NON_CONDITIONNE, Unanalyzed
 from .settings import apps_actives, apps_cmp
 from .theme import ThemeError, collect, rel
 
 LABEL = {CONDITIONNE: "conditionné", NON_CONDITIONNE: "non conditionné"}
-HORS_CODE_1 = frozenset({BIBLIOTHEQUE}) | CMPS  # bibliothèques sur CDN public et scripts de CMP
 
 
 def run(root):
@@ -84,7 +83,12 @@ def main(argv=None):
 
     cmp_ = ", ".join(apps_cmp(apps))
     for f in findings:
-        label = f"conditionné par app CMP {cmp_} (à vérifier)" if f.condition == APP_CMP else LABEL[f.statut]
+        if f.condition == CMP_AUTO:
+            label = "conditionné par blocage auto Cookiebot (à vérifier)"
+        elif f.condition == APP_CMP:
+            label = f"conditionné par app CMP {cmp_} (à vérifier)"
+        else:
+            label = LABEL[f.statut]
         print(f"{f.fichier}:{f.ligne}  {f.traceur}  {f.url_ou_signature}  [{label}]")
     if apps:
         print(f"\napps actives (non analysées) : {', '.join(apps)}")

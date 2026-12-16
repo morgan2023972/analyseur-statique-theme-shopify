@@ -9,7 +9,9 @@ BIBLIOTHEQUE = "bibliothèque (CDN public)"
 CMP_COOKIEBOT = "CMP (Cookiebot)"
 CMP_ONETRUST = "CMP (OneTrust)"
 CMPS = frozenset({CMP_COOKIEBOT, CMP_ONETRUST})  # script de la CMP elle-même : listé, hors code 1
+HORS_CODE_1 = frozenset({BIBLIOTHEQUE}) | CMPS  # bibliothèques sur CDN public et scripts de CMP
 APP_CMP = "app_cmp_a_verifier"
+CMP_AUTO = "cmp_auto_a_verifier"  # (d) : après uc.js de Cookiebot en blocage automatique
 
 
 @dataclass(frozen=True)
@@ -19,7 +21,7 @@ class Finding:
     url_ou_signature: str
     traceur: str
     statut: str
-    condition: str | None = None  # APP_CMP si le statut vient d'une app de bannière cookies
+    condition: str | None = None  # APP_CMP (app de bannière cookies) ou CMP_AUTO (blocage auto Cookiebot)
 
     def as_json(self):
         d = {"fichier": self.fichier, "ligne": self.ligne, "url_ou_signature": self.url_ou_signature,
