@@ -144,6 +144,23 @@ Chaque fichier est jugé isolément : les `render` ne sont pas suivis.
 
 Le code 2 prime sur le code 1 ; les trouvailles restent affichées.
 
+## Interface web
+
+Interface locale (ton PC uniquement) pour lancer une analyse sur un dossier de thème ou un zip, stocker les rapports et les relire.
+
+```
+python -m shopify_consent.web [--donnees <dossier>] [--port <n>] [--sans-navigateur]
+```
+
+Sans installation : `PYTHONPATH=src python -m shopify_consent.web` (PowerShell : `$env:PYTHONPATH="src"; python -m shopify_consent.web`).
+
+- **Dossier de données** : `--donnees`, sinon `%USERPROFILE%\Documents\diagnostics-rgpd` (`~/Documents/diagnostics-rgpd` sous Linux et macOS), créé s'il n'existe pas. Il doit rester hors du dossier de l'outil (dépôt public) : sinon `erreur : le dossier de données ne doit pas être dans le dossier de l'outil`, code 2.
+- **Port** : 8765 par défaut (`--port 0` : un port libre). Port occupé : message, code 2.
+- **Jeton** : le serveur n'écoute que sur `127.0.0.1` et refuse tout `Host` autre que `127.0.0.1:<port>` / `localhost:<port>` (400). Il affiche `Interface : http://127.0.0.1:<port>/?jeton=<jeton>` ; le jeton, aléatoire, change à chaque lancement, et toute écriture (lancer une analyse) sans lui est refusée (403). Le navigateur est ouvert sur cette adresse, sauf avec `--sans-navigateur`. Ctrl+C arrête proprement (code 0).
+- **Source** : le chemin d'un dossier de thème, ou un fichier zip (50 Mo au plus envoyés, 200 Mo décompressés). Un zip avec un chemin absolu, un `..`, un lien symbolique ou une entrée chiffrée est refusé en entier.
+- **Stockage** : `<données>/<client>/<AAAA-MM-JJ_HHMMSS>_<boutique>/` contient `analyse.json` (la sortie de `--json`, identique octet pour octet, jamais réécrite), `rapport.json` (`format` `rapport-v1`, `client`, `boutique`, `date`, et la liste `sources`, qui accueillera plus tard d'autres analyses) et, pour un zip, `theme.zip` et `theme/`. Les noms de dossiers sont nettoyés (caractères interdits sous Windows, `..`) ; les valeurs saisies restent dans `rapport.json`. Une analyse refusée ou interrompue ne laisse aucun dossier.
+- **Affichage** : liste groupée par client (ordre alphabétique), du plus récent au plus ancien ; page de rapport avec les mêmes libellés de statut que la sortie texte. Les URL de traceurs sont du texte, jamais des liens. Un rapport abîmé est marqué « illisible » sans gêner les autres.
+
 ## Limites connues
 
 - **L1 : `render` non suivi (faux positif connu).** Si `layout/theme.liquid` contient un bloc script qui appelle
@@ -195,6 +212,7 @@ Le code 2 prime sur le code 1 ; les trouvailles restent affichées.
 - **Usine : consignes de commande non imposées techniquement.** Les règles « une seule commande par appel Bash » (sans `|`, `;`, `&&`, boucle ni variable) et « fixtures écrites avec Write » sont des consignes du prompt et du skill. Les permissions de l'agent sont des règles par préfixe : elles refusent les autres formes, mais rien n'oblige l'agent à essayer la bonne. Un agent qui s'obstine finit sur un refus ; il doit alors commenter et poser `bloqué`, sinon c'est le bilan qui écrit « fin sans résultat ». Le log du run ne montre que les 1 500 premiers caractères du dernier message de l'agent (la trace complète est dans l'artefact). Il encadre ce texte par `::stop-commands::` pour neutraliser les commandes de workflow qu'il contiendrait. Les refus affichés sont ceux que `claude-code-action` écrit dans `permission_denials` : si ce format change, le log affiche « trace absente » ou « refus : 0 ». Le contrôle de branche existante dépend de `git ls-remote` : une erreur réseau rend l'étape rouge sans commentaire, et c'est le bilan qui commente.
 - **Usine : recherche par liens.** `--liens` ne voit que les liens présents dans le HTML servi, ou dans le DOM rendu après au plus 5 s avec `--navigateur` : un lien ajouté plus tard, un menu ouvert par un clic, une page derrière un compte (401/403) ne sont pas listés, et l'outil ne les contourne pas. Le filtre par mot-clé (texte du lien ou URL), la limite au domaine de l'éditeur et le comptage « 8 pages dont 3 par lien » sont des consignes du prompt, du skill et de `CLAUDE.md`, non imposées techniquement : rien ne vérifie que l'agent a lu 8 pages avant de conclure, ni le contenu de son commentaire ; seule la trace de l'agent le montre. La méthode est générique : un éditeur dont toute la documentation est derrière une connexion reste introuvable, et un snippet que seul un outil de l'éditeur génère (copié depuis une interface connectée) n'est pas lisible.
 - **Usine : documentation développeur, provenance et nom du fichier de tests, consignes non imposées.** L'essai d'une page de documentation développeur avant `bloqué`, la distinction pages refusées / pages lues sans snippet, la provenance dans le corps de la PR et le nom du fichier de tests sont des consignes du prompt, du skill et de `CLAUDE.md`, non imposées techniquement. Seul le hook refuse un fichier de tests mal nommé (commit `tests: ajouter`), sans le renommer, et l'agent ne peut ni le renommer ni le supprimer (`git mv`, `git rm`, `rm` refusés). La documentation développeur peut elle aussi être refusée (401/403) ou absente : le commentaire `bloqué` le dit alors page par page.
+- **Interface web : périmètre V2.7.** Lancer, stocker, lister, afficher seulement : pas d'annotation ni d'export avant la V2.8, pas de scanner dynamique avant la V3. Il y a un seul utilisateur, sur ce poste : pas de comptes ni d'accès concurrent organisé. Les rapports sont écrits en clair, sans chiffrement des données sur disque : le dossier de données contient des analyses de clients, à protéger comme tel (sauvegarde, disque chiffré). Les pages (GET) ne demandent pas le jeton : seul le contrôle de l'hôte et l'écoute locale les protègent ; le jeton protège les écritures. Un dossier `Documents` redirigé par OneDrive n'est pas détecté : le défaut est `%USERPROFILE%\Documents`. Le zip reçu est gardé en entier à côté du thème décompressé. Le dossier `__MACOSX` d'un zip de Mac est ignoré pour trouver la racine du thème. Pas d'arrêt depuis la page : Ctrl+C dans le terminal.
 
 ## Scénarios cachés
 

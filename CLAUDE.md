@@ -7,6 +7,7 @@ Analyseur statique de thème Shopify : signale les scripts tiers chargés sans c
 - Tests : `python -m pytest -v`
 - Lancement sans installation : `PYTHONPATH=src python -m shopify_consent <dossier_thème> [--json]`
 - Lancement installé : `pip install .` puis `shopify-consent <dossier_thème> [--json]`
+- Interface web locale (V2.7) : `PYTHONPATH=src python -m shopify_consent.web [--donnees <dossier>] [--port <n>] [--sans-navigateur]`
 
 ## Contraintes techniques
 
