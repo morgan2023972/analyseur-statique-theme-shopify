@@ -1,7 +1,8 @@
 # shopify-consent
 
-Outil CLI qui lit les fichiers `.liquid` d'un thème Shopify (`layout/`, `sections/`, `snippets/`, `templates/`)
-et signale les scripts tiers chargés sans condition de consentement.
+Outil CLI qui lit les fichiers `.liquid` d'un thème Shopify (`layout/`, `sections/`, `snippets/`, `templates/`),
+ses fichiers JavaScript (`assets/*.js` et `assets/*.js.liquid`) et ses JSON de templates et de sections
+(pour lister les apps posées en bloc), et signale les scripts tiers chargés sans condition de consentement.
 Analyse purement statique : pas de réseau, pas d'exécution de JS, résultats déterministes. Python 3.11+, bibliothèque standard uniquement.
 
 ## Usage
@@ -25,9 +26,12 @@ puis, s'il y en a, `apps actives (non analysées) : handle1, handle2`, puis les 
 Une trouvaille conditionnée par une app de bannière cookies porte `[conditionné par app CMP <handle> (à vérifier)]`, et une trouvaille placée après Cookiebot en blocage automatique `[conditionné par blocage auto Cookiebot (à vérifier)]`.
 Le résumé final précise `(dont N bibliothèque(s) CDN, hors code 1)` quand il y en a, `(dont K script(s) de CMP, hors code 1)` pour les scripts de CMP, et `(dont N bibliothèque(s) CDN et K script(s) de CMP, hors code 1)` quand il y a les deux.
 
-`--json` : `{"trouvailles": [{fichier, ligne, url_ou_signature, traceur, statut[, condition]}], "non_analyses": [{fichier, raison}], "apps_actives": [handle, …], "code_sortie": n}`.
+Après la ligne des apps actives, s'il y en a : `apps en bloc (non analysées) : handle1, handle2`.
+
+`--json` : `{"trouvailles": [{fichier, ligne, url_ou_signature, traceur, statut[, condition]}], "non_analyses": [{fichier, raison}], "apps_actives": [handle, …], "apps_blocs": [handle, …], "code_sortie": n}`.
 Statuts : `conditionne` / `non_conditionne`. La clé `condition` n'existe que pour une trouvaille conditionnée « à vérifier » : elle vaut `app_cmp_a_verifier` (app de bannière cookies, règle (c)) ou `cmp_auto_a_verifier` (Cookiebot en blocage automatique, règle (d)).
 `apps_actives` est toujours présente : handles des apps activées en app embed, triés, sans doublon (`[]` sans `config/settings_data.json`).
+`apps_blocs` est toujours présente aussi (`[]` si aucune, y compris dans la sortie d'erreur globale) : handles des apps posées en bloc de section, triés, sans doublon.
 
 ## Ce qui est détecté
 
@@ -42,6 +46,12 @@ Une `src` relative au protocole (`//t.contentsquare.net/uxa/ID.js`) est traitée
 **Bibliothèques sur CDN public.** Une URL dont l'hôte est exactement (casse ignorée) l'un de `code.jquery.com`, `cdnjs.cloudflare.com`, `cdn.jsdelivr.net`, `unpkg.com`, `ajax.googleapis.com`, `stackpath.bootstrapcdn.com`, `kit.fontawesome.com` est nommée « bibliothèque (CDN public) ». Elle reste listée avec le statut `non_conditionne`, mais ne déclenche pas le code 1. Un hôte hors liste (`cdn.jsdelivr.net.example.com`, `cdn.weglot.com`) reste « tiers non identifié ».
 
 **Scripts de CMP.** Une URL dont l'hôte est exactement (casse ignorée) `consent.cookiebot.com` est nommée « CMP (Cookiebot) », et `cdn.cookielaw.org` « CMP (OneTrust) ». Comme une bibliothèque sur CDN public, elle reste listée avec le statut `non_conditionne` mais ne déclenche pas le code 1 : le script de la CMP ne peut pas attendre le consentement qu'il sert à recueillir. Une app de bannière cookies active (règle (c)) ne change pas leur statut. Un hôte voisin (`consent.cookiebot.com.example.com`, `evil-cdn.cookielaw.org`) reste « tiers non identifié ». La présence du script ne dit rien du blocage réel des autres scripts (voir « Limites connues »).
+
+**Fichiers JavaScript du thème (HA).** `assets/*.js` et `assets/*.js.liquid` sont lus (non récursif : ni `assets/sous-dossier/`, ni `.css`, `.svg`, `.json`, ni `.css.liquid`). Chaque fichier est traité comme UN bloc `<script>` inline : mêmes signatures (3), même règle `createElement` + URL littérale (4) et même règle (a) de consentement (appels Customer Privacy, `visitorConsentCollected`, fonctions déclarées). Les règles (b) et (d) ne s'appliquent pas aux assets ; (c) s'applique comme ailleurs. La ligne d'une trouvaille d'asset est celle de la PREMIÈRE occurrence de sa signature (pour `createElement` : de la première affectation de l'URL), pas la ligne 1. Un `.js.liquid` passe par le contrôle Liquid (mal fermé : non analysé, code 2) et le masquage des commentaires Liquid ; un `.js` simple non (un `{% if %}` sans `endif` n'y est pas une erreur). Un asset non UTF-8 figure dans « non analysés » avec la raison d'encodage : code 2, les autres trouvailles restent affichées. Un asset n'a pas de pixel `<noscript>`.
+
+**Apps posées en bloc de section (HB).** Sont lus : `templates/**/*.json` (récursif), `sections/*.json` (non récursif : groupes de sections) et `current.sections` de `config/settings_data.json` (`current` donné comme nom de preset résolu dans `presets`) ; commentaire `/* … */` de tête toléré. Dans la valeur de la clé `sections`, toute valeur `"type": "shopify://apps/<handle>/blocks/…` trouvée à n'importe quelle profondeur (`blocks` dans `blocks` compris) donne une app en bloc, sauf si ce bloc, ou une section ou un bloc qui le contient, porte `"disabled": true`. Les handles sont listés (`apps_blocs`, `apps en bloc (non analysées)`) sans être analysés : aucune trouvaille, aucun effet sur le code de sortie, aucun effet sur la règle (c) (seuls les app embeds comptent pour une bannière cookies) ; `apps_actives` ne change pas. Un JSON illisible (encodage, JSON invalide, racine qui n'est pas un objet, `current.sections` qui n'est pas un objet) figure dans « non analysés » avec sa raison : code 2.
+
+**Pixels de secours `<noscript>` (HC).** Dans les `.liquid` (hors commentaires HTML et Liquid), chaque `<img>` et `<iframe>` placé dans un `<noscript>…</noscript>` dont la `src` est externe (même règle que pour les scripts) donne une trouvaille : `url_ou_signature` est la `src`, la ligne est celle de la balise `img` / `iframe`. Nommage (hôte et chemin comparés sans casse) : `facebook.com/tr` « Meta Pixel » ; `googletagmanager.com/ns.html` « GTM » si l'`id` commence par `GTM-`, sinon « Google (balise non identifiée) » (`GT-`, `G-`, id absent, id Liquid `{{ … }}`) ; `ct.pinterest.com` « Pinterest » ; toute autre URL externe « tiers non identifié ». Un pixel noscript est TOUJOURS `non_conditionne` et compte pour le code 1 : il ne s'affiche que sans JavaScript, donc ni Customer Privacy, ni une CMP, ni une app de bannière ne peut l'arrêter. Les règles (c) et (d) ne le touchent pas (jamais de clé `condition`), et un `if` Liquid ne le conditionne pas.
 
 **Apps actives (app embed).** `config/settings_data.json` est lu (commentaire `/* … */` de tête toléré ; `current` donné comme nom de preset résolu dans `presets`) : chaque bloc `shopify://apps/<handle>/blocks/…` de `current.blocks` qui n'est pas `"disabled": true` donne une app active, listée sans être analysée ; cela ne change pas le code de sortie. Un `current` sans `blocks` donne une liste vide. Un `settings_data.json` illisible (encodage, JSON invalide, structure inattendue) figure dans « non analysés » avec sa raison : code 2.
 
@@ -68,6 +78,16 @@ Traceurs nommés : GA4, Google Ads, GTM, Meta Pixel, TikTok, Hotjar, Clarity, Co
 | Criteo OneTag | https://developers.criteo.com/retailer-integration/docs/onetag (date non affichée) |
 
 Un test vérifie que chaque traceur de `SIGNATURES` a une URL https dans ce tableau (Google Ads, sans signature inline, est exigé par un test V2.2) ; seul Hotjar (liste `EXCEPTIONS_SOURCE` du test) peut porter la mention exacte « non publique (compte requis) » à la place.
+
+### Motifs noscript
+
+| Traceur | Motif noscript | Source officielle |
+|---|---|---|
+| Meta Pixel | `<noscript><img … src="https://www.facebook.com/tr?id=…&ev=PageView&noscript=1"/></noscript>` | https://developers.facebook.com/docs/meta-pixel/get-started (date non affichée) |
+| GTM | `<noscript><iframe src="https://www.googletagmanager.com/ns.html?id=GTM-XXXX" …></iframe></noscript>` | https://support.google.com/tagmanager/answer/14847097 (date non affichée) |
+| Pinterest | `<noscript><img … src="https://ct.pinterest.com/v3/?tid=…&event=init&noscript=1" /></noscript>` | https://help.pinterest.com/en/business/article/install-the-base-code (date non affichée) |
+
+Chaque motif a été relu avec `scripts/lire_page.py` sur la page de la ligne correspondante du tableau des traceurs (la page Meta montre le code avec des entités HTML). Un test exige la même URL que dans ce tableau.
 
 ### Sources officielles des CMP
 
@@ -120,7 +140,7 @@ Chaque fichier est jugé isolément : les `render` ne sont pas suivis.
 |---|---|
 | 0 | rien à signaler (les scripts conditionnés ne comptent pas) |
 | 1 | au moins un script non conditionné, hors bibliothèques sur CDN public et scripts de CMP |
-| 2 | analyse impossible ou incomplète (chemin inexistant, pas un thème, aucun .liquid, fichier illisible ou Liquid mal fermé, `config/settings_data.json` illisible) |
+| 2 | analyse impossible ou incomplète (chemin inexistant, pas un thème, aucun .liquid, fichier illisible ou Liquid mal fermé, `config/settings_data.json` illisible, JSON de template ou de groupe de sections illisible, asset illisible ou `.js.liquid` mal fermé) |
 
 Le code 2 prime sur le code 1 ; les trouvailles restent affichées.
 
@@ -145,7 +165,7 @@ Le code 2 prime sur le code 1 ; les trouvailles restent affichées.
 - **Hotjar : pas de source publique.** La documentation d'installation de Hotjar exige un compte (les pages d'aide refusent les accès automatisés) : le snippet reconnu (`static.hotjar.com`) n'a donc pas pu être revérifié sur une page officielle ; le tableau des sources porte la mention « non publique (compte requis) ».
 - **GA4 et GTM : la documentation Google actuelle charge `gtm.js`.** La page Google de la ligne GA4 (mise à jour du 06/11/2026) montre un snippet unique qui charge `https://www.googletagmanager.com/gtm.js?id=TAG_ID`, y compris pour GA4. Pour une `src` ou un filtre `script_tag` `googletagmanager.com/gtm.js`, seul le paramètre `id` compte, quelle que soit sa position : `G-…` donne « GA4 », `GTM-…` donne « GTM » (préfixes sensibles à la casse ; un autre paramètre valant `G-…` est ignoré). Un `id` Liquid dynamique (`{{ … }}`), un autre préfixe (`GT-`, `AW-`, `DC-`) ou un `id` absent donnent « Google (balise non identifiée) ». Le chargement `googletagmanager.com/gtag/js` suit la même règle depuis la V2.2 (`AW-` donne « Google Ads », `GT-` « Google (balise non identifiée) ») ; la page Google Ads citée dans le tableau des sources montre ce chargement. Le snippet inline qui construit l'URL (`'…/gtm.js?id='+i`) est détecté par `GTM-` : « GTM ». L'`id` est lu dans l'URL telle qu'écrite : la balise réellement configurée côté Google (un conteneur GTM qui charge GA4, par exemple) n'est pas connaissable statiquement.
 - **TikTok et Clarity : snippet non publié sur la page.** Les pages officielles renvoient vers le tableau de bord de l'éditeur pour copier le code ; les domaines reconnus (`analytics.tiktok.com`, `clarity.ms/tag`) ne sont donc pas revérifiés sur une page publique.
-- **Pinterest.** Seul `s.pinimg.com/ct/core.js` est reconnu (source officielle : https://help.pinterest.com/en/business/article/install-the-base-code, date non affichée). L'appel inline `pintrk(` n'est pas retenu : un `pintrk('page')` sans le snippet de chargement dans le même bloc n'est pas détecté. Le pixel `<noscript>` (`ct.pinterest.com`) n'est pas analysé (hors `<script>`).
+- **Pinterest.** Seul `s.pinimg.com/ct/core.js` est reconnu (source officielle : https://help.pinterest.com/en/business/article/install-the-base-code, date non affichée). L'appel inline `pintrk(` n'est pas retenu : un `pintrk('page')` sans le snippet de chargement dans le même bloc n'est pas détecté. Le pixel `<noscript>` (`ct.pinterest.com`) est nommé « Pinterest » depuis la V2.6 (règle HC), toujours non conditionné.
 - **Microsoft UET.** Seul `bat.bing.com/bat.js` est reconnu (source officielle : https://learn.microsoft.com/en-us/advertising/msa-help/hlp_ba_proc_uetv2addtag, mise à jour affichée 2026-07-27). Les appels inline `uetq` / `new UET(` ne sont pas retenus : un `window.uetq.push(...)` sans le snippet de chargement dans le même bloc n'est pas détecté. UET chargé via un gestionnaire de balises n'est pas vu.
 - **Snapchat Pixel.** Seul `sc-static.net/scevent.min.js` est reconnu (source officielle : https://developers.snap.com/marketing-api/Ads-API/snap-pixel, exemple de réponse d'API `pixel_javascript`, date non affichée). L'appel inline `snaptr(` n'est pas retenu : un `snaptr('track', …)` sans le snippet de chargement dans le même bloc n'est pas détecté. Snap Pixel chargé via un gestionnaire de balises n'est pas vu.
 - **Klaviyo.** Seul `static.klaviyo.com` est reconnu (source officielle : https://developers.klaviyo.com/en/docs/javascript_api, Last updated 2025-02-03). Les appels inline `klaviyo.identify(` et `klaviyo.track(` ne sont pas retenus (trop génériques). Klaviyo chargé via l'app embed Shopify ou un gestionnaire de balises n'est pas vu.
@@ -156,7 +176,10 @@ Le code 2 prime sur le code 1 ; les trouvailles restent affichées.
 - **App de bannière cookies : condition à vérifier.** La présence d'une app de bannière active ne prouve pas que les scripts du thème sont bloqués : beaucoup de CMP ne bloquent que ce qui passe par l'API Customer Privacy de Shopify, pas un `fbq(` écrit en dur dans le thème. Le repérage par mots du handle (`cookie`, `gdpr`, `consent`, `privacy`) peut se tromper dans les deux sens : une app de bannière au handle sans ces mots n'est pas reconnue, une app sans rapport dont le handle les contient l'est.
 - **Apps actives : liste seulement.** Les apps en app embed sont listées sans être analysées (leurs scripts sont servis par Shopify, hors du thème). Seuls les blocs de `current.blocks` de `config/settings_data.json` sont lus : les app blocks placés dans les sections ne sont pas listés.
 - **Bibliothèques sur CDN public.** La liste des 7 hôtes est fermée : un CDN public hors liste reste « tiers non identifié », et un traceur servi par l'un de ces CDN serait nommé « bibliothèque (CDN public) », hors code 1.
-- Hors périmètre : pixels en balise `noscript`, app blocks de sections, `assets/*.js`, `script_tag` appliqué à une variable, blocage réel par la CMP, réseau.
+- Hors périmètre : `script_tag` appliqué à une variable, blocage réel par la CMP, réseau.
+- **Assets JavaScript : jugés sans savoir s'ils sont chargés.** Un asset est jugé même s'il n'est chargé nulle part, et même si le thème ne le charge qu'après consentement (même famille que L1 : faux positif connu). La règle (d) ne s'applique jamais aux assets. Un fichier `.js` n'est lu que dans `assets/` (pas de sous-dossier, pas d'autre extension) ; un `.js` minifié ou très long est lu en entier.
+- **Apps en bloc : listées seulement.** Le code des apps en bloc n'est jamais analysé (il est servi par Shopify, hors du thème) : leur présence ne dit rien de leurs scripts. Seule la clé `sections` des JSON est parcourue (pas `order`) : une section absente de `order` est quand même lue. Un bloc d'app dont le handle contient `cookie` ne conditionne rien.
+- **Noscript : `img` et `iframe` seulement.** Les autres éléments d'un `<noscript>` (`link`, `style`, `object`…) ne sont pas lus, ni un pixel noscript écrit hors `.liquid` (assets, `.js.liquid`). LinkedIn (`px.ads.linkedin.com`), Google Ads (`doubleclick`) et tous les autres pixels noscript sortent en « tiers non identifié », y compris un hôte de bibliothèque CDN ou de CMP. Un pixel noscript compte pour le code 1 même quand le même traceur est conditionné par ailleurs dans le fichier : c'est voulu, il s'affiche sans JavaScript.
 - **`comment … endcomment` dans `{% liquid %}`.** Cette syntaxe (sans `{% %}`, fermée dans la même balise) est reconnue par le contrôle des blocs, et son contenu est masqué pour la détection comme celui de `{% comment %}` : un domaine de traceur écrit dans ce commentaire n'est pas signalé. Le commentaire se lit ligne par ligne (premier mot `comment` / `endcomment`, imbrication comptée). Non fermé dans la balise, le fichier est non analysé, avec la ligne du `comment` ouvrant.
 - **Condition de consentement dans `{% liquid %}`.** Un `if` de consentement écrit dans une balise `{% liquid %}` n'est pas pris en compte (hors périmètre).
 - Le « domaine de la boutique » n'est pas connaissable statiquement : il est reconnu via les URL relatives, `asset_url`, `shop.url`, `shop.domain`.
@@ -208,6 +231,7 @@ Exemple de sortie `--json` (fixture `k3_inline_consent`, code de sortie 0) :
   ],
   "non_analyses": [],
   "apps_actives": [],
+  "apps_blocs": [],
   "code_sortie": 0
 }
 ```

@@ -33,6 +33,9 @@ FUNCTION_RE = re.compile(r"(?<![\w$.])function(?:\s*\*\s*|\s+)([A-Za-z_$][\w$]*)
 REGEX_APRES_CAR = frozenset("(,=:[!&|?{};+-*%<>~^")
 REGEX_APRES_MOT = frozenset({"return", "typeof", "case", "in", "of", "delete", "void", "throw", "new", "else", "do"})
 
+NOSCRIPT_RE = re.compile(r"<noscript\b[^>]*>(.*?)</noscript\s*>", re.S | re.I)
+NOSCRIPT_TAG_RE = re.compile(r"<(img|iframe)\b([^>]*)>", re.S | re.I)
+
 # (b) CMP en blocage manuel (liste fermée) ; valeurs comparées sans casse, classes séparées par des blancs.
 ONETRUST_CLASSE_RE = re.compile(r"optanon-category-c\d")
 IUBENDA_CLASSES = frozenset({"_iub_cs_activate", "_iub_cs_activate-inline"})
@@ -331,6 +334,82 @@ def _juge_consentement(body):
     return conditionne
 
 
+def _trouvailles_inline(body, relpath, ligne_de, status):
+    """Trouvailles d'un bloc de code inline (balise <script> sans src, ou fichier JavaScript entier) :
+    signatures, puis règle DD (createElement + URL littérale). `ligne_de(positions)` donne la ligne d'une
+    trouvaille à partir des positions de ses occurrences ; `status` est le statut de départ (b) ;
+    la règle (a) est appliquée ici."""
+    juge = []  # calculé à la demande : une seule fois par bloc
+
+    def statut_a(positions):
+        """(a) : conditionné seulement si TOUTES les occurrences le sont."""
+        if status != NON_CONDITIONNE:
+            return status
+        if not juge:
+            juge.append(_juge_consentement(body))
+        return CONDITIONNE if all(juge[0](p) for p in positions) else NON_CONDITIONNE
+
+    def occurrences(sig, ignore_case):
+        haystack = body.lower() if ignore_case else body
+        pos, i = [], haystack.find(sig)
+        while i >= 0:
+            pos.append(i)
+            i = haystack.find(sig, i + 1)
+        return pos
+
+    bloc = []
+    seen = set()
+    for tracker, sig, ignore_case in SIGNATURES:
+        pos = occurrences(sig, ignore_case)
+        if not pos or tracker in seen:
+            continue
+        seen.add(tracker)
+        bloc.append(Finding(relpath, ligne_de(pos), sig, tracker, statut_a(pos)))
+    # DD : script créé par createElement vers une URL littérale
+    if CREATE_SCRIPT_RE.search(body):
+        urls = {}  # url -> positions de toutes ses affectations, dans l'ordre de première apparition
+        for rx in SRC_LITTERALE_RES:
+            for u in rx.finditer(body):
+                url = u.group(u.lastindex)
+                if is_external(url):
+                    urls.setdefault(url, []).append(u.start())
+        for url, pos in urls.items():
+            tracker = tracker_for_url(url)
+            if tracker in seen:
+                continue  # traceur déjà détecté dans le bloc
+            if tracker != INCONNU:
+                seen.add(tracker)
+            bloc.append(Finding(relpath, ligne_de(pos), url, tracker, statut_a(pos)))
+    return bloc
+
+
+def analyze_asset(text, relpath, liquid):
+    """Trouvailles d'un fichier JavaScript du thème, traité comme UN bloc <script> inline : mêmes signatures,
+    même règle DD et même règle (a) ; ni (b) ni (d). La ligne est celle de la première occurrence."""
+    if liquid:
+        text = mask_liquid_comments(text)
+    bloc = _trouvailles_inline(text, relpath, lambda pos: text.count("\n", 0, min(pos)) + 1, NON_CONDITIONNE)
+    bloc.sort(key=lambda f: (f.fichier, f.ligne, f.url_ou_signature))
+    return bloc
+
+
+def _nom_noscript(url):
+    """Nom d'un pixel de secours <noscript> (hôte et chemin comparés sans casse)."""
+    u = url.strip()
+    try:
+        p = urlparse("https:" + u if u.startswith("//") else u)
+        hote, chemin = (p.hostname or "").lower(), p.path.lower()
+    except ValueError:
+        return INCONNU
+    if (hote == "facebook.com" or hote.endswith(".facebook.com")) and chemin in ("/tr", "/tr/"):
+        return "Meta Pixel"
+    if hote in ("googletagmanager.com", "www.googletagmanager.com") and chemin == "/ns.html":
+        return "GTM" if _google_tag(url) == "GTM" else GOOGLE_NON_IDENTIFIE
+    if hote == "ct.pinterest.com":
+        return "Pinterest"
+    return INCONNU
+
+
 def analyze(text, relpath):
     """Retourne la liste des Finding d'un fichier."""
     text = _blank_html_comments(mask_liquid_comments(text))
@@ -360,47 +439,7 @@ def analyze(text, relpath):
                     balise[id(f)] = (m.start(), ignore)
                     findings.append(f)
             continue
-        juge = []  # calculé à la demande : une seule fois par bloc
-
-        def statut_a(positions):
-            """(a) : conditionné seulement si TOUTES les occurrences le sont."""
-            if status != NON_CONDITIONNE:
-                return status
-            if not juge:
-                juge.append(_juge_consentement(body))
-            return CONDITIONNE if all(juge[0](p) for p in positions) else NON_CONDITIONNE
-
-        def occurrences(sig, ignore_case):
-            haystack = body.lower() if ignore_case else body
-            pos, i = [], haystack.find(sig)
-            while i >= 0:
-                pos.append(i)
-                i = haystack.find(sig, i + 1)
-            return pos
-
-        bloc = []
-        seen = set()
-        for tracker, sig, ignore_case in SIGNATURES:
-            pos = occurrences(sig, ignore_case)
-            if not pos or tracker in seen:
-                continue
-            seen.add(tracker)
-            bloc.append(Finding(relpath, line, sig, tracker, statut_a(pos)))
-        # DD : script créé par createElement vers une URL littérale
-        if CREATE_SCRIPT_RE.search(body):
-            urls = {}  # url -> positions de toutes ses affectations, dans l'ordre de première apparition
-            for rx in SRC_LITTERALE_RES:
-                for u in rx.finditer(body):
-                    url = u.group(u.lastindex)
-                    if is_external(url):
-                        urls.setdefault(url, []).append(u.start())
-            for url, pos in urls.items():
-                tracker = tracker_for_url(url)
-                if tracker in seen:
-                    continue  # traceur déjà détecté dans le bloc
-                if tracker != INCONNU:
-                    seen.add(tracker)
-                bloc.append(Finding(relpath, line, url, tracker, statut_a(pos)))
+        bloc = _trouvailles_inline(body, relpath, lambda pos: line, status)
         if len(bloc) == 1 and bloc[0].traceur == "GA4" and bloc[0].url_ou_signature == "gtag(":
             gtag_seuls.append(bloc[0])
         for f in bloc:
@@ -418,6 +457,14 @@ def analyze(text, relpath):
             balise[id(f)] = (m.start(), False)
             findings.append(f)
 
+    # HC : pixels de secours <noscript> (img et iframe à src externe) : toujours non conditionnés, hors (c) et (d)
+    for ns in NOSCRIPT_RE.finditer(text):
+        for tag in NOSCRIPT_TAG_RE.finditer(ns.group(1)):
+            src = _attrs(tag.group(2)).get("src")
+            if src is not None and is_external(src):
+                findings.append(Finding(relpath, line_of(ns.start(1) + tag.start()), src, _nom_noscript(src),
+                                        NON_CONDITIONNE, noscript=True))
+
     # DB : une balise Google = une trouvaille (src gtag/js + bloc dont gtag( est la seule signature, même statut)
     statuts_src = {f.statut for f in findings if "googletagmanager.com/gtag/js" in f.url_ou_signature.lower()}
     retirer = {id(f) for f in gtag_seuls if f.statut in statuts_src}
@@ -427,6 +474,8 @@ def analyze(text, relpath):
     # (hors bibliothèques CDN et scripts de CMP, hors balises data-cookieconsent="ignore").
     if zone_auto is not None:
         def auto(f):
+            if id(f) not in balise:  # pixel <noscript> : jamais conditionné
+                return f
             debut, ignore = balise[id(f)]
             if f.statut == NON_CONDITIONNE and f.traceur not in HORS_CODE_1 and debut >= zone_auto and not ignore:
                 return replace(f, statut=CONDITIONNE, condition=CMP_AUTO)

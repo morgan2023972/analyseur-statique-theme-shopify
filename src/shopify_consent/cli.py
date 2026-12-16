@@ -4,17 +4,20 @@ import sys
 from dataclasses import replace
 from pathlib import Path
 
-from .detect import analyze
+from .detect import analyze, analyze_asset
 from .liquid import LiquidSyntaxError, check_blocks
 from .model import APP_CMP, BIBLIOTHEQUE, CMP_AUTO, CMPS, CONDITIONNE, HORS_CODE_1, NON_CONDITIONNE, Unanalyzed
-from .settings import apps_actives, apps_cmp
-from .theme import ThemeError, collect, rel
+from .settings import apps_actives, apps_blocs, apps_cmp
+from .theme import ThemeError, collect, collect_assets, is_liquid_asset, rel
 
 LABEL = {CONDITIONNE: "conditionné", NON_CONDITIONNE: "non conditionné"}
 
 
 def run(root):
+    """Retourne (trouvailles, non analysés, apps actives, apps en bloc)."""
     files = collect(root)
+    assets = set(collect_assets(root))
+    files = sorted(files + list(assets), key=lambda p: rel(root, p))  # .liquid et assets, par chemin relatif
     findings, unanalyzed = [], []
     apps, erreur = apps_actives(root)
     if erreur is not None:
@@ -29,16 +32,22 @@ def run(root):
         except OSError as e:
             unanalyzed.append(Unanalyzed(name, f"lecture impossible : {e.strerror or e}"))
             continue
-        try:
-            check_blocks(text)
-        except LiquidSyntaxError as e:
-            unanalyzed.append(Unanalyzed(name, f"Liquid invalide : {e}"))
-            continue
-        findings.extend(analyze(text, name))
+        est_asset = path in assets
+        if not est_asset or is_liquid_asset(path):  # un .js simple n'est pas du Liquid
+            try:
+                check_blocks(text)
+            except LiquidSyntaxError as e:
+                unanalyzed.append(Unanalyzed(name, f"Liquid invalide : {e}"))
+                continue
+        findings.extend(analyze_asset(text, name, is_liquid_asset(path)) if est_asset else analyze(text, name))
+    blocs, erreurs_json = apps_blocs(root, erreur is None)
+    unanalyzed.extend(erreurs_json)
     if apps_cmp(apps):  # une app de bannière cookies active vaut consentement, à vérifier
         findings = [replace(f, statut=CONDITIONNE, condition=APP_CMP)
-                    if f.statut == NON_CONDITIONNE and f.traceur not in HORS_CODE_1 else f for f in findings]
-    return findings, unanalyzed, apps
+                    if f.statut == NON_CONDITIONNE and f.traceur not in HORS_CODE_1 and not f.noscript else f
+                    for f in findings]
+    findings.sort(key=lambda f: (f.fichier, f.ligne, f.url_ou_signature))
+    return findings, unanalyzed, apps, blocs
 
 
 def compte(f):
@@ -61,11 +70,11 @@ def main(argv=None):
     root = Path(args.theme)
 
     try:
-        findings, unanalyzed, apps = run(root)
+        findings, unanalyzed, apps, blocs = run(root)
     except ThemeError as e:
         if args.json:
-            print(json.dumps({"trouvailles": [], "non_analyses": [], "apps_actives": [], "erreur": str(e),
-                              "code_sortie": 2},
+            print(json.dumps({"trouvailles": [], "non_analyses": [], "apps_actives": [], "apps_blocs": [],
+                              "erreur": str(e), "code_sortie": 2},
                              ensure_ascii=False, indent=2))
         else:
             print(f"erreur : {e}", file=sys.stderr)
@@ -77,6 +86,7 @@ def main(argv=None):
             "trouvailles": [f.as_json() for f in findings],
             "non_analyses": [{"fichier": u.fichier, "raison": u.raison} for u in unanalyzed],
             "apps_actives": apps,
+            "apps_blocs": blocs,
             "code_sortie": code,
         }, ensure_ascii=False, indent=2))
         return code
@@ -92,6 +102,8 @@ def main(argv=None):
         print(f"{f.fichier}:{f.ligne}  {f.traceur}  {f.url_ou_signature}  [{label}]")
     if apps:
         print(f"\napps actives (non analysées) : {', '.join(apps)}")
+    if blocs:
+        print(f"\napps en bloc (non analysées) : {', '.join(blocs)}")
     if unanalyzed:
         print("\nNon analysés :")
         for u in unanalyzed:

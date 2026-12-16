@@ -22,6 +22,7 @@ class Finding:
     traceur: str
     statut: str
     condition: str | None = None  # APP_CMP (app de bannière cookies) ou CMP_AUTO (blocage auto Cookiebot)
+    noscript: bool = False  # pixel de secours <noscript> : jamais conditionné, absent du JSON
 
     def as_json(self):
         d = {"fichier": self.fichier, "ligne": self.ligne, "url_ou_signature": self.url_ou_signature,
