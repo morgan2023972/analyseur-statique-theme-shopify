@@ -6,11 +6,12 @@ from pathlib import Path
 
 from .detect import analyze
 from .liquid import LiquidSyntaxError, check_blocks
-from .model import APP_CMP, BIBLIOTHEQUE, CONDITIONNE, NON_CONDITIONNE, Unanalyzed
+from .model import APP_CMP, BIBLIOTHEQUE, CMPS, CONDITIONNE, NON_CONDITIONNE, Unanalyzed
 from .settings import apps_actives, apps_cmp
 from .theme import ThemeError, collect, rel
 
 LABEL = {CONDITIONNE: "conditionné", NON_CONDITIONNE: "non conditionné"}
+HORS_CODE_1 = frozenset({BIBLIOTHEQUE}) | CMPS  # bibliothèques sur CDN public et scripts de CMP
 
 
 def run(root):
@@ -37,13 +38,13 @@ def run(root):
         findings.extend(analyze(text, name))
     if apps_cmp(apps):  # une app de bannière cookies active vaut consentement, à vérifier
         findings = [replace(f, statut=CONDITIONNE, condition=APP_CMP)
-                    if f.statut == NON_CONDITIONNE and f.traceur != BIBLIOTHEQUE else f for f in findings]
+                    if f.statut == NON_CONDITIONNE and f.traceur not in HORS_CODE_1 else f for f in findings]
     return findings, unanalyzed, apps
 
 
 def compte(f):
-    """Une trouvaille non conditionnée compte pour le code 1, sauf une bibliothèque sur CDN public."""
-    return f.statut == NON_CONDITIONNE and f.traceur != BIBLIOTHEQUE
+    """Une trouvaille non conditionnée compte pour le code 1, sauf une bibliothèque sur CDN public ou un script de CMP."""
+    return f.statut == NON_CONDITIONNE and f.traceur not in HORS_CODE_1
 
 
 def exit_code(findings, unanalyzed):
@@ -95,7 +96,9 @@ def main(argv=None):
         print("aucun script tiers détecté")
     problems = sum(f.statut == NON_CONDITIONNE for f in findings)
     libs = sum(f.statut == NON_CONDITIONNE and f.traceur == BIBLIOTHEQUE for f in findings)
-    dont = f" (dont {libs} bibliothèque(s) CDN, hors code 1)" if libs else ""
+    cmps = sum(f.statut == NON_CONDITIONNE and f.traceur in CMPS for f in findings)
+    morceaux = ([f"{libs} bibliothèque(s) CDN"] if libs else []) + ([f"{cmps} script(s) de CMP"] if cmps else [])
+    dont = f" (dont {' et '.join(morceaux)}, hors code 1)" if morceaux else ""
     print(f"\n{len(findings)} script(s) tiers, {problems} non conditionné(s){dont}, "
           f"{len(unanalyzed)} fichier(s) non analysé(s)")
     return code

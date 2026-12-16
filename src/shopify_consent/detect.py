@@ -3,7 +3,8 @@ import re
 from urllib.parse import parse_qs, urlparse
 
 from .liquid import mask_liquid_comments
-from .model import BIBLIOTHEQUE, CONDITIONNE, GOOGLE_ADS, GOOGLE_NON_IDENTIFIE, INCONNU, NON_CONDITIONNE, Finding
+from .model import (BIBLIOTHEQUE, CMP_COOKIEBOT, CMP_ONETRUST, CONDITIONNE, GOOGLE_ADS, GOOGLE_NON_IDENTIFIE, INCONNU,
+                    NON_CONDITIONNE, Finding)
 
 SCRIPT_RE = re.compile(r"<script\b([^>]*)>(.*?)</script\s*>", re.S | re.I)
 ATTR_RE = re.compile(r"""([\w:-]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+)))?""")
@@ -16,11 +17,26 @@ SRC_LITTERALE_RES = (
     re.compile(r"""\.setAttribute\(\s*(['"])src\1\s*,\s*(['"])((?:(?!\2)[^\n\\])*)\2\s*\)"""),
 )
 
+# Appels de consentement. preferencesProcessingAllowed( et .detail.preferencesAllowed n'en sont pas (mauvaise finalité).
 PRIVACY_CALLS = (
     "customerPrivacy.analyticsProcessingAllowed(",
     "customerPrivacy.marketingAllowed(",
     "customerPrivacy.userCanBeTracked(",
+    "customerPrivacy.saleOfDataAllowed(",
 )
+# Lecture de l'événement visitorConsentCollected : comptée seulement dans un bloc qui contient ce nom d'événement.
+DETAIL_RE = re.compile(r"\.detail\.(?:analyticsAllowed|marketingAllowed|saleOfDataAllowed)(?![\w$])")
+LIQUID_RE = re.compile(r"\{\{.*?\}\}|\{%.*?%\}", re.S)
+FUNCTION_RE = re.compile(r"(?<![\w$.])function(?:\s*\*\s*|\s+)([A-Za-z_$][\w$]*)\s*\(")
+# Un « / » qui suit l'un de ces caractères ou mots ouvre un littéral regex, sinon c'est une division.
+REGEX_APRES_CAR = frozenset("(,=:[!&|?{};+-*%<>~^")
+REGEX_APRES_MOT = frozenset({"return", "typeof", "case", "in", "of", "delete", "void", "throw", "new", "else", "do"})
+
+# Scripts de CMP eux-mêmes (hôte exact, casse ignorée) : nommés, hors code 1.
+HOTES_CMP = {
+    "consent.cookiebot.com": CMP_COOKIEBOT,
+    "cdn.cookielaw.org": CMP_ONETRUST,
+}
 
 # (traceur, signature inline, ignorer_casse) dans l'ordre d'affichage.
 # Casse ignorée UNIQUEMENT pour les domaines ; les signatures de code sont sensibles à la casse.
@@ -104,7 +120,10 @@ def tracker_for_url(url):
         return "Taboola Pixel"
     if "dynamic.criteo.com/js/ld/ld.js" in u:
         return "Criteo OneTag"
-    if _hote(url) in CDN_PUBLICS:
+    hote = _hote(url)
+    if hote in HOTES_CMP:
+        return HOTES_CMP[hote]
+    if hote in CDN_PUBLICS:
         return BIBLIOTHEQUE
     return INCONNU
 
@@ -136,6 +155,144 @@ def _blank_html_comments(text):
     return HTML_COMMENT_RE.sub(lambda m: re.sub(r"[^\n]", " ", m.group(0)), text)
 
 
+def _masquer_js(texte):
+    """Vue « code » d'un bloc : même longueur, retours à la ligne gardés. Les balises Liquid, le contenu des
+    chaînes et des gabarits, les commentaires et les littéraux regex sont remplacés par des espaces.
+    Approximation lexicale (pas d'analyse JS) : un `${…}` dans un gabarit est masqué avec lui."""
+    t = LIQUID_RE.sub(lambda m: re.sub(r"[^\n]", " ", m.group(0)), texte)
+    n = len(t)
+    out = list(t)
+
+    def blanc(a, b):
+        for k in range(a, min(b, n)):
+            if out[k] != "\n":
+                out[k] = " "
+
+    i = 0
+    dernier = ""  # dernier jeton significatif : un caractère, ou un mot
+    while i < n:
+        c = t[i]
+        if c.isspace():
+            i += 1
+        elif t.startswith("//", i):
+            j = t.find("\n", i)
+            j = n if j < 0 else j
+            blanc(i, j)
+            i = j
+        elif t.startswith("/*", i):
+            j = t.find("*/", i + 2)
+            j = n if j < 0 else j + 2
+            blanc(i, j)
+            i = j
+        elif c in "'\"`":
+            j = i + 1
+            while j < n and t[j] != c and (c == "`" or t[j] != "\n"):
+                j += 2 if t[j] == "\\" else 1
+            fin = min(j, n)
+            blanc(i + 1, fin)
+            i = fin + 1 if fin < n and t[fin] == c else fin
+            dernier = c
+        elif c == "/" and (dernier == "" or dernier in REGEX_APRES_CAR or dernier in REGEX_APRES_MOT):
+            j, classe = i + 1, False
+            while j < n and t[j] != "\n":
+                if t[j] == "\\":
+                    j += 2
+                    continue
+                if t[j] == "[":
+                    classe = True
+                elif t[j] == "]":
+                    classe = False
+                elif t[j] == "/" and not classe:
+                    break
+                j += 1
+            if j < n and t[j] == "/":
+                blanc(i + 1, j)
+                i = j + 1
+                dernier = ")"  # un littéral est une valeur : le « / » suivant est une division
+            else:
+                dernier = c
+                i += 1
+        elif c.isalnum() or c in "_$":
+            j = i + 1
+            while j < n and (t[j].isalnum() or t[j] in "_$"):
+                j += 1
+            dernier = t[i:j]
+            i = j
+        else:
+            dernier = c
+            i += 1
+    return "".join(out)
+
+
+def _apparier(v, i, ouvrant, fermant):
+    """Index du `fermant` qui ferme l'`ouvrant` placé en v[i] (vue masquée), -1 s'il n'y en a pas."""
+    profondeur = 0
+    for k in range(i, len(v)):
+        if v[k] == ouvrant:
+            profondeur += 1
+        elif v[k] == fermant:
+            profondeur -= 1
+            if profondeur == 0:
+                return k
+    return -1
+
+
+def _fonctions(v):
+    """Fonctions déclarées `function nom(…) { … }` : liste de (nom, début_nom, début_corps, fin_corps)."""
+    trouvees = []
+    for m in FUNCTION_RE.finditer(v):
+        p = _apparier(v, m.end() - 1, "(", ")")
+        if p < 0:
+            continue
+        k = p + 1
+        while k < len(v) and v[k].isspace():
+            k += 1
+        if k >= len(v) or v[k] != "{":
+            continue
+        q = _apparier(v, k, "{", "}")
+        if q >= 0:
+            trouvees.append((m.group(1), m.start(1), k, q))
+    return trouvees
+
+
+def _juge_consentement(body):
+    """Retourne conditionne(pos) pour un bloc inline : l'occurrence en `pos` est-elle conditionnée par (a) ?
+
+    Une occurrence dans le corps d'une fonction déclarée (la plus interne) est jugée par les seuls appels de cette
+    fonction : au moins un, tous placés après le début du consentement. Sa position ne compte jamais.
+    Hors de toute fonction déclarée, elle est conditionnée si elle suit le début du consentement."""
+    v = _masquer_js(body)
+    debuts = [v.find(c) for c in PRIVACY_CALLS if c in v]
+    if "visitorConsentCollected" in body:
+        m = DETAIL_RE.search(v)
+        if m:
+            debuts.append(m.start())
+    if not debuts:
+        return lambda pos: False
+    debut = min(debuts)
+    fonctions = _fonctions(v)
+    entetes = {f[1] for f in fonctions}
+    appels = {}
+
+    def appels_de(f):
+        if f not in appels:
+            nom, _, k, q = f
+            rx = re.compile(r"(?<![\w$])" + re.escape(nom) + r"\s*\(")
+            appels[f] = [m.start() for m in rx.finditer(v)
+                         if m.start() not in entetes and not k <= m.start() <= q]
+        return appels[f]
+
+    def conditionne(pos):
+        englobantes = [f for f in fonctions if f[2] < pos < f[3]]
+        if englobantes:
+            f = min(englobantes, key=lambda f: f[3] - f[2])
+            liste = appels_de(f)
+            return bool(liste) and all(a > debut for a in liste)
+        return pos > debut
+
+    return conditionne
+
+
 def analyze(text, relpath):
     """Retourne la liste des Finding d'un fichier."""
     text = _blank_html_comments(mask_liquid_comments(text))
@@ -158,36 +315,47 @@ def analyze(text, relpath):
             if is_external(src):
                 findings.append(Finding(relpath, line, src, tracker_for_url(src), status))
             continue
-        def statut_a(idx):
-            if status == NON_CONDITIONNE:
-                calls = [body.find(c) for c in PRIVACY_CALLS if c in body]
-                if calls and min(calls) < idx:
-                    return CONDITIONNE
-            return status
+        juge = []  # calculé à la demande : une seule fois par bloc
+
+        def statut_a(positions):
+            """(a) : conditionné seulement si TOUTES les occurrences le sont."""
+            if status != NON_CONDITIONNE:
+                return status
+            if not juge:
+                juge.append(_juge_consentement(body))
+            return CONDITIONNE if all(juge[0](p) for p in positions) else NON_CONDITIONNE
+
+        def occurrences(sig, ignore_case):
+            haystack = body.lower() if ignore_case else body
+            pos, i = [], haystack.find(sig)
+            while i >= 0:
+                pos.append(i)
+                i = haystack.find(sig, i + 1)
+            return pos
 
         bloc = []
         seen = set()
         for tracker, sig, ignore_case in SIGNATURES:
-            idx = body.lower().find(sig) if ignore_case else body.find(sig)
-            if idx < 0 or tracker in seen:
+            pos = occurrences(sig, ignore_case)
+            if not pos or tracker in seen:
                 continue
             seen.add(tracker)
-            bloc.append(Finding(relpath, line, sig, tracker, statut_a(idx)))
+            bloc.append(Finding(relpath, line, sig, tracker, statut_a(pos)))
         # DD : script créé par createElement vers une URL littérale
         if CREATE_SCRIPT_RE.search(body):
-            urls = set()
+            urls = {}  # url -> positions de toutes ses affectations, dans l'ordre de première apparition
             for rx in SRC_LITTERALE_RES:
                 for u in rx.finditer(body):
                     url = u.group(u.lastindex)
-                    if url in urls or not is_external(url):
-                        continue
-                    urls.add(url)
-                    tracker = tracker_for_url(url)
-                    if tracker in seen:
-                        continue  # traceur déjà détecté dans le bloc
-                    if tracker != INCONNU:
-                        seen.add(tracker)
-                    bloc.append(Finding(relpath, line, url, tracker, statut_a(u.start())))
+                    if is_external(url):
+                        urls.setdefault(url, []).append(u.start())
+            for url, pos in urls.items():
+                tracker = tracker_for_url(url)
+                if tracker in seen:
+                    continue  # traceur déjà détecté dans le bloc
+                if tracker != INCONNU:
+                    seen.add(tracker)
+                bloc.append(Finding(relpath, line, url, tracker, statut_a(pos)))
         if len(bloc) == 1 and bloc[0].traceur == "GA4" and bloc[0].url_ou_signature == "gtag(":
             gtag_seuls.append(bloc[0])
         findings.extend(bloc)

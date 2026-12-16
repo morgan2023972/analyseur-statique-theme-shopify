@@ -6,6 +6,9 @@ INCONNU = "tiers non identifié"
 GOOGLE_NON_IDENTIFIE = "Google (balise non identifiée)"
 GOOGLE_ADS = "Google Ads"
 BIBLIOTHEQUE = "bibliothèque (CDN public)"
+CMP_COOKIEBOT = "CMP (Cookiebot)"
+CMP_ONETRUST = "CMP (OneTrust)"
+CMPS = frozenset({CMP_COOKIEBOT, CMP_ONETRUST})  # script de la CMP elle-même : listé, hors code 1
 APP_CMP = "app_cmp_a_verifier"
 
 

@@ -23,7 +23,7 @@ Sans installation : `PYTHONPATH=src python -m shopify_consent ./mon-theme`.
 Texte (défaut) : une ligne par trouvaille, `fichier:ligne  traceur  url_ou_signature  [statut]`,
 puis, s'il y en a, `apps actives (non analysées) : handle1, handle2`, puis les fichiers « non analysés » avec la raison.
 Une trouvaille conditionnée par une app de bannière cookies porte `[conditionné par app CMP <handle> (à vérifier)]`.
-Le résumé final précise `(dont N bibliothèque(s) CDN, hors code 1)` quand il y en a.
+Le résumé final précise `(dont N bibliothèque(s) CDN, hors code 1)` quand il y en a, `(dont K script(s) de CMP, hors code 1)` pour les scripts de CMP, et `(dont N bibliothèque(s) CDN et K script(s) de CMP, hors code 1)` quand il y a les deux.
 
 `--json` : `{"trouvailles": [{fichier, ligne, url_ou_signature, traceur, statut[, condition]}], "non_analyses": [{fichier, raison}], "apps_actives": [handle, …], "code_sortie": n}`.
 Statuts : `conditionne` / `non_conditionne`. La clé `condition` n'existe que pour une trouvaille conditionnée par une app de bannière cookies : elle vaut alors `app_cmp_a_verifier`.
@@ -41,9 +41,11 @@ Une `src` relative au protocole (`//t.contentsquare.net/uxa/ID.js`) est traitée
 
 **Bibliothèques sur CDN public.** Une URL dont l'hôte est exactement (casse ignorée) l'un de `code.jquery.com`, `cdnjs.cloudflare.com`, `cdn.jsdelivr.net`, `unpkg.com`, `ajax.googleapis.com`, `stackpath.bootstrapcdn.com`, `kit.fontawesome.com` est nommée « bibliothèque (CDN public) ». Elle reste listée avec le statut `non_conditionne`, mais ne déclenche pas le code 1. Un hôte hors liste (`cdn.jsdelivr.net.example.com`, `cdn.weglot.com`) reste « tiers non identifié ».
 
+**Scripts de CMP.** Une URL dont l'hôte est exactement (casse ignorée) `consent.cookiebot.com` est nommée « CMP (Cookiebot) », et `cdn.cookielaw.org` « CMP (OneTrust) ». Comme une bibliothèque sur CDN public, elle reste listée avec le statut `non_conditionne` mais ne déclenche pas le code 1 : le script de la CMP ne peut pas attendre le consentement qu'il sert à recueillir. Une app de bannière cookies active (règle (c)) ne change pas leur statut. Un hôte voisin (`consent.cookiebot.com.example.com`, `evil-cdn.cookielaw.org`) reste « tiers non identifié ». La présence du script ne dit rien du blocage réel des autres scripts (voir « Limites connues »).
+
 **Apps actives (app embed).** `config/settings_data.json` est lu (commentaire `/* … */` de tête toléré ; `current` donné comme nom de preset résolu dans `presets`) : chaque bloc `shopify://apps/<handle>/blocks/…` de `current.blocks` qui n'est pas `"disabled": true` donne une app active, listée sans être analysée ; cela ne change pas le code de sortie. Un `current` sans `blocks` donne une liste vide. Un `settings_data.json` illisible (encodage, JSON invalide, structure inattendue) figure dans « non analysés » avec sa raison : code 2.
 
-Traceurs nommés : GA4, Google Ads, GTM, Meta Pixel, TikTok, Hotjar, Clarity, Contentsquare, Pinterest, Microsoft UET, Snapchat Pixel, Klaviyo, Reddit Pixel, Taboola Pixel, Criteo OneTag. Un chargement `googletagmanager.com/gtm.js` ou `googletagmanager.com/gtag/js` est nommé par son `id` (préfixes sensibles à la casse) : `G-` donne GA4, `AW-` Google Ads, `GTM-` GTM ; un `id` qui ne permet pas de conclure (id Liquid dynamique, préfixe `GT-`, `DC-`, `aw-` en minuscules, id absent) : « Google (balise non identifiée) ». Bibliothèque sur un CDN public de la liste : « bibliothèque (CDN public) ». Tout autre domaine externe : « tiers non identifié ».
+Traceurs nommés : GA4, Google Ads, GTM, Meta Pixel, TikTok, Hotjar, Clarity, Contentsquare, Pinterest, Microsoft UET, Snapchat Pixel, Klaviyo, Reddit Pixel, Taboola Pixel, Criteo OneTag. Un chargement `googletagmanager.com/gtm.js` ou `googletagmanager.com/gtag/js` est nommé par son `id` (préfixes sensibles à la casse) : `G-` donne GA4, `AW-` Google Ads, `GTM-` GTM ; un `id` qui ne permet pas de conclure (id Liquid dynamique, préfixe `GT-`, `DC-`, `aw-` en minuscules, id absent) : « Google (balise non identifiée) ». Bibliothèque sur un CDN public de la liste : « bibliothèque (CDN public) ». Script de CMP : « CMP (Cookiebot) » ou « CMP (OneTrust) ». Tout autre domaine externe : « tiers non identifié ».
 
 ### Sources officielles des traceurs
 
@@ -67,12 +69,24 @@ Traceurs nommés : GA4, Google Ads, GTM, Meta Pixel, TikTok, Hotjar, Clarity, Co
 
 Un test vérifie que chaque traceur de `SIGNATURES` a une URL https dans ce tableau (Google Ads, sans signature inline, est exigé par un test V2.2) ; seul Hotjar (liste `EXCEPTIONS_SOURCE` du test) peut porter la mention exacte « non publique (compte requis) » à la place.
 
+### Sources officielles des CMP
+
+| CMP | Source officielle |
+|---|---|
+| Cookiebot | https://www.cookiebot.com/en/developer/ (date non affichée) |
+| OneTrust | https://developer.onetrust.com/onetrust/docs/content-security-policy-cdn (Updated about 1 year ago) |
+
+Un test exige une URL https par CMP nommée dans le code (`CMPS`), comme pour les traceurs.
+
 Un script est **conditionné** si :
-- (a) script inline : sa signature apparaît APRÈS un appel à `customerPrivacy.analyticsProcessingAllowed(`,
-  `customerPrivacy.marketingAllowed(` ou `customerPrivacy.userCanBeTracked(` dans le même bloc `<script>`.
+- (a) script inline : chaque occurrence de sa signature est conditionnée. Un **appel de consentement** est l'un de `customerPrivacy.analyticsProcessingAllowed(`, `customerPrivacy.marketingAllowed(`, `customerPrivacy.userCanBeTracked(`, `customerPrivacy.saleOfDataAllowed(` ; plus, dans un bloc `<script>` qui contient `visitorConsentCollected`, une lecture `.detail.analyticsAllowed`, `.detail.marketingAllowed` ou `.detail.saleOfDataAllowed`. `preferencesProcessingAllowed(` et `.detail.preferencesAllowed` n'en sont pas (mauvaise finalité). Les appels sont cherchés dans le code du bloc, hors chaînes, commentaires `//` et `/* */`, gabarits et balises Liquid. Une occurrence est conditionnée :
+  - hors de toute fonction déclarée, si elle est placée APRÈS un appel de consentement du même bloc ;
+  - dans le corps d'une fonction déclarée `function nom(…) { … }` du même bloc (la plus proche de l'occurrence), si cette fonction a au moins un appel `nom(` (hors la déclaration et hors son propre corps) et si tous ses appels sont placés après un appel de consentement. La position de l'occurrence ne compte alors pas : une fonction déclarée après le test, mais appelée avant, n'est pas conditionnée.
+
+  Une trouvaille inline est `conditionne` seulement si TOUTES les occurrences de sa signature dans le bloc le sont (pour une URL de `createElement`, toutes ses affectations).
   Aucun `if`/`unless`/`elsif`/`else` Liquid ne vaut consentement ; un script avec `src` externe n'est jamais conditionné par (a) ;
 - (b) `type="text/plain"` avec un attribut de CMP (`data-cookieconsent` ou `data-category`) ;
-- (c) **à vérifier** : une app de bannière cookies est active en app embed (handle contenant `cookie`, `gdpr`, `consent` ou `privacy`, casse ignorée). Toute trouvaille non conditionnée (hors bibliothèque sur CDN public) devient `conditionne`, avec `"condition": "app_cmp_a_verifier"` en JSON et la mention `[conditionné par app CMP <handle> (à vérifier)]` en texte. Une trouvaille déjà conditionnée par (a) ou (b) n'a ni la clé ni la mention. Une app désactivée ou un `settings_data.json` illisible ne conditionne rien.
+- (c) **à vérifier** : une app de bannière cookies est active en app embed (handle contenant `cookie`, `gdpr`, `consent` ou `privacy`, casse ignorée). Toute trouvaille non conditionnée (hors bibliothèque sur CDN public et script de CMP) devient `conditionne`, avec `"condition": "app_cmp_a_verifier"` en JSON et la mention `[conditionné par app CMP <handle> (à vérifier)]` en texte. Une trouvaille déjà conditionnée par (a) ou (b) n'a ni la clé ni la mention. Une app désactivée ou un `settings_data.json` illisible ne conditionne rien.
 
 ### Casse
 
@@ -92,7 +106,7 @@ Chaque fichier est jugé isolément : les `render` ne sont pas suivis.
 | Code | Sens |
 |---|---|
 | 0 | rien à signaler (les scripts conditionnés ne comptent pas) |
-| 1 | au moins un script non conditionné, hors bibliothèques sur CDN public |
+| 1 | au moins un script non conditionné, hors bibliothèques sur CDN public et scripts de CMP |
 | 2 | analyse impossible ou incomplète (chemin inexistant, pas un thème, aucun .liquid, fichier illisible ou Liquid mal fermé, `config/settings_data.json` illisible) |
 
 Le code 2 prime sur le code 1 ; les trouvailles restent affichées.
@@ -102,8 +116,10 @@ Le code 2 prime sur le code 1 ; les trouvailles restent affichées.
 - **L1 : `render` non suivi (faux positif connu).** Si `layout/theme.liquid` contient un bloc script qui appelle
   `analyticsProcessingAllowed()` puis `{% render 'tracker' %}`, et que `snippets/tracker.liquid` contient `fbq(`,
   le snippet est signalé non conditionné, car chaque fichier est jugé seul.
-- La règle (a) est une recherche de texte : elle ne vérifie pas la structure JS. Un appel placé dans un `if` inversé
-  serait vu comme conditionnant.
+- La règle (a) est une recherche de texte, sans analyse des blocs JS (seul un masquage approximatif des chaînes, commentaires, regex et gabarits sert à repérer les accolades). Un appel placé après le test de consentement mais dans son `else` (repli « API absente → on charge quand même »), ou dans un `if` inversé, est vu comme conditionné.
+- **Fonctions : déclarations seulement.** Seules les déclarations `function nom(…) { … }` sont suivies : pas `var nom = function`, les fonctions fléchées, les méthodes ni les appels indirects (`nom.call(`, `setTimeout(nom)`) ; un traceur dans l'une d'elles est jugé par sa seule position. Les appels imbriqués ne sont pas remontés : avec `function load(){ fbq(…) }`, `function go(){ load(); }` puis `if (consentement) { go(); }`, l'appel `load()` est placé avant le consentement, donc `fbq(` est non conditionné. Un appel précédé d'un point (`window.nom()`) compte comme un appel. Un `${…}` dans un gabarit est masqué avec lui.
+- **Consent Mode v2.** `gtag('consent', 'default', …)` ne conditionne rien : le script Google se charge quand même (l'appel `gtag(` reste la signature GA4).
+- **CMP : noms seulement.** Seuls les scripts de chargement Cookiebot (`consent.cookiebot.com`) et OneTrust (`cdn.cookielaw.org`) sont nommés, à l'hôte exact ; d'autres hôtes des mêmes éditeurs (par exemple `cookie-cdn.1trust.app`, cité par la documentation OneTrust) restent « tiers non identifié ». Leur présence ne dit rien du blocage réel des autres scripts : le blocage automatique (`data-blockingmode="auto"`, `OtAutoBlock.js`) et le blocage manuel (OneTrust `optanon-category`, Usercentrics, iubenda, Didomi, CookieYes, `type="{{ variable }}"`) ne sont pas reconnus (prévu en V2.5).
 - **Appels `hj(` / `clarity(` seuls.** Ces signatures ont été supprimées (faux négatifs sur les snippets officiels, identifiants ambigus) :
   un `hj('event', …)` ou `clarity('set', …)` sans le snippet de chargement dans le même bloc n'est plus détecté. Un traceur chargé via GTM n'est pas vu non plus.
 - Dawn v16.2.0 (copie figée dans `tests/fixtures/e1_dawn/`) est analysé sans trouvaille ; les autres thèmes ne sont pas vérifiés.
