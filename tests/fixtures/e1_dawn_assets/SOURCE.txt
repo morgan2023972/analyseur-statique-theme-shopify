@@ -1,0 +1,5 @@
+Dépôt : https://github.com/Shopify/dawn
+Tag : v16.2.0
+Commit : 5b0862a30e0f4dd4663d685815b02192263d2efe
+Contenu : assets/*.js (les 36 fichiers JavaScript du tag, copiés octet pour octet), LICENSE.md.
+layout/theme.liquid est un stub minimal (une ligne) ajouté pour que l'outil accepte le dossier comme un thème ; il ne vient pas de Dawn.
