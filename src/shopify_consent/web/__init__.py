@@ -1,6 +1,6 @@
 """Interface web locale de shopify-consent : lancer une analyse, stocker les rapports, les relire.
 
-Lancement : python -m shopify_consent.web [--donnees <dossier>] [--port <n>] [--sans-navigateur]
+Lancement : python -m shopify_consent.web [--donnees <dossier>] [--fiches <dossier>] [--port <n>] [--sans-navigateur]
 """
 import argparse
 import os
@@ -13,6 +13,7 @@ from .serveur import creer_serveur
 
 PORT_DEFAUT = 8765
 MESSAGE_OUTIL = "erreur : le dossier de données ne doit pas être dans le dossier de l'outil"
+MESSAGE_FICHES = "erreur : le dossier des fiches ne doit pas être dans le dossier de l'outil"
 
 
 def dossier_defaut():
@@ -47,6 +48,9 @@ def main(argv=None):
     ap.add_argument("--donnees", metavar="DOSSIER",
                     help="dossier des rapports (défaut : <dossier personnel>/Documents/diagnostics-rgpd, "
                          "créé s'il n'existe pas)")
+    ap.add_argument("--fiches", metavar="DOSSIER",
+                    help="dossier des fiches de correction (défaut : <dossier de données>/fiches, jamais créé) ; "
+                         "comme les données, il doit rester hors du dossier de l'outil")
     ap.add_argument("--port", type=int, default=PORT_DEFAUT, help="port local (défaut : %(default)s ; 0 : au hasard)")
     ap.add_argument("--sans-navigateur", action="store_true", help="n'ouvre pas le navigateur")
     args = ap.parse_args(argv)
@@ -54,6 +58,9 @@ def main(argv=None):
     donnees = Path(args.donnees) if args.donnees else dossier_defaut()
     if dans_l_outil(donnees):
         print(MESSAGE_OUTIL, file=sys.stderr)
+        return 2
+    if args.fiches and dans_l_outil(Path(args.fiches)):
+        print(MESSAGE_FICHES, file=sys.stderr)
         return 2
     if not 0 <= args.port <= 65535:
         print(f"erreur : port invalide : {args.port} (0 à 65535)", file=sys.stderr)
@@ -64,7 +71,7 @@ def main(argv=None):
         print(f"erreur : dossier de données inutilisable : {donnees} ({e.strerror or e})", file=sys.stderr)
         return 2
     try:
-        srv = creer_serveur(donnees, args.port)
+        srv = creer_serveur(donnees, args.port, fiches=args.fiches)
     except OSError as e:
         print(f"erreur : le port {args.port} est indisponible ({e.strerror or e}) ; "
               f"choisissez-en un autre avec --port <n>", file=sys.stderr)

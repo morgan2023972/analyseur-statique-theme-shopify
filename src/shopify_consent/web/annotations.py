@@ -9,13 +9,15 @@ from pathlib import Path
 
 from . import catalogue, outils
 from .archive import Refus
+from .fiches import ID_RE as ID_FICHE_RE
 
 FORMAT = "annotations-v1"
 FICHIER = "annotations.json"
 LIMITE_TEXTE = 5000
 CHAMPS_OUTIL = ("verdict", "priorite", "nom", "pourquoi", "que_faire", "note_interne")
 CHAMPS_RAPPORT = ("conclusion", "realise_par", "prochaine_etape")
-CHAMPS_MANUELLE = ("id", "nom", "categorie", "situation", "pourquoi", "que_faire", "note_interne", "verdict", "priorite")
+CHAMPS_MANUELLE = ("id", "nom", "categorie", "situation", "pourquoi", "que_faire", "note_interne", "verdict", "priorite",
+                   "fiche")
 ID_RE = re.compile(r"m\d+")
 
 
@@ -75,6 +77,8 @@ def valider(d):
             _valeur_liste(m["verdict"], "verdict", catalogue.VERDICTS)
         if "priorite" in m:
             _valeur_liste(m["priorite"], "priorite", catalogue.PRIORITES)
+        if "fiche" in m and not (isinstance(m["fiche"], str) and ID_FICHE_RE.fullmatch(m["fiche"])):
+            raise ValueError("format inattendu : « fiche » invalide")
         res["manuelles"].append(dict(m))
     return res
 
@@ -188,7 +192,8 @@ def annoter(ann, analyse, champs):
     return ann
 
 
-def ajouter(ann, champs):
+def ajouter(ann, champs, fiches_connues=()):
+    """Ajoute un outil constaté à la main ; `fiche` (facultative) doit être l'id d'une fiche lisible."""
     ann = copy.deepcopy(ann)
     nom = _champ_texte(champs, "nom") if "nom" in champs else ""
     if not nom:
@@ -205,6 +210,11 @@ def ajouter(ann, champs):
         v = _champ_texte(champs, k) if k in champs else ""
         if v:
             nouveau[k] = v
+    fiche = champs.get("fiche", "").strip()
+    if fiche:
+        if fiche not in fiches_connues:
+            raise Refus(f"champ « fiche » : fiche inconnue « {fiche} »")
+        nouveau["fiche"] = fiche
     ann["manuelles"].append(nouveau)
     return ann
 

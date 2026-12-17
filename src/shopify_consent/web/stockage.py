@@ -14,6 +14,7 @@ from .archive import Refus
 RESERVES = {"CON", "PRN", "AUX", "NUL"} | {f"COM{i}" for i in range(1, 10)} | {f"LPT{i}" for i in range(1, 10)}
 PREFIXE_TRAVAIL = ".en-cours-"
 LONGUEUR_MAX = 60
+DOSSIER_FICHES = "fiches"  # <données>/fiches/ : les fiches de correction, jamais un client
 INVITATION = "Choisissez le dossier qui contient layout, sections et snippets."
 
 
@@ -36,6 +37,11 @@ def _champ_vide(nom):
     return Refus(f"champ « {nom} » : aucun caractère utilisable pour un nom de dossier")
 
 
+def est_dossier_fiches(nom):
+    """Vrai pour « fiches » sous toutes ses écritures (casse, point ou espace final : Windows les confond)."""
+    return nom.rstrip(" .").casefold() == DOSSIER_FICHES
+
+
 def analyser_et_stocker(donnees, verrou, maintenant, client, boutique, chemin, fichier_zip):
     """Analyse (dossier ou zip) puis range le rapport. Retourne (nom du dossier client, nom du dossier du rapport).
     Rien n'est visible dans <données> tant que le rapport n'est pas complet : refus = aucun dossier."""
@@ -52,6 +58,8 @@ def analyser_et_stocker(donnees, verrou, maintenant, client, boutique, chemin, f
         raise _champ_vide("client")
     if not nom_boutique:
         raise _champ_vide("boutique")
+    if est_dossier_fiches(nom_client):
+        raise Refus("champ « client » : nom réservé (dossier des fiches)")
     if chemin and fichier_zip:
         raise Refus("indiquez soit un chemin (champ « chemin »), soit un zip (champ « zip »), pas les deux")
     if not chemin and not fichier_zip:
@@ -204,7 +212,8 @@ def lister(donnees):
     """Tous les rapports (<données>/<client>/<rapport>), lisibles ou non ; les noms commençant par « . » sont ignorés."""
     entrees = []
     try:
-        clients = sorted(p for p in Path(donnees).iterdir() if p.is_dir() and not p.name.startswith("."))
+        clients = sorted(p for p in Path(donnees).iterdir()
+                         if p.is_dir() and not p.name.startswith(".") and not est_dossier_fiches(p.name))
     except OSError:
         return entrees
     for c in clients:
@@ -221,6 +230,8 @@ def trouver(donnees, segment_client, segment_rapport):
     for seg in (segment_client, segment_rapport):
         if not seg or seg.startswith(".") or any(c in seg for c in '/\\:\x00'):
             return None
+    if est_dossier_fiches(segment_client):
+        return None
     racine = Path(donnees).resolve()
     dossier = racine / segment_client / segment_rapport
     try:

@@ -9,7 +9,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, unquote, urlsplit
 
-from . import annotations, client, exports, formulaire, pages, stockage
+from . import annotations, client, exports, fiches, formulaire, pages, stockage
 from .archive import Refus
 
 LIMITE_REQUETE = 50 * 1024 * 1024  # plafond du corps d'une requête d'analyse (le zip compressé)
@@ -22,8 +22,9 @@ class Serveur(ThreadingHTTPServer):
     allow_reuse_address = os.name != "nt"  # sous Windows, SO_REUSEADDR laisserait prendre un port déjà occupé
     allow_reuse_port = False
 
-    def __init__(self, donnees, port, maintenant=None):
+    def __init__(self, donnees, port, maintenant=None, dossier_fiches=None):
         self.donnees = Path(donnees)
+        self.dossier_fiches = Path(dossier_fiches) if dossier_fiches else self.donnees / fiches.DOSSIER
         self.jeton = secrets.token_urlsafe(32)
         self.maintenant = maintenant or datetime.now
         self.verrou = threading.Lock()
@@ -36,11 +37,12 @@ class Serveur(ThreadingHTTPServer):
         self.server_name, self.server_port = "127.0.0.1", self.server_address[1]
 
 
-def creer_serveur(donnees, port, maintenant=None):
-    """Crée le dossier de données, ouvre le port (OSError s'il est occupé), puis purge les travaux interrompus."""
+def creer_serveur(donnees, port, maintenant=None, fiches=None):
+    """Crée le dossier de données (jamais celui des fiches), ouvre le port (OSError s'il est occupé), puis purge les
+    travaux interrompus. `fiches` : dossier des fiches de correction, <données>/fiches par défaut."""
     donnees = Path(donnees)
     donnees.mkdir(parents=True, exist_ok=True)
-    srv = Serveur(donnees, port, maintenant)
+    srv = Serveur(donnees, port, maintenant, fiches)
     stockage.purger_travaux(donnees)
     return srv
 
@@ -92,7 +94,18 @@ class Gestionnaire(BaseHTTPRequestHandler):
         if entree.rapport is None:
             return pages.rapport(entree, self.server.jeton)
         ann, raison = annotations.lire(dossier)
-        return pages.rapport(entree, self.server.jeton, ann, raison, exports.lister(dossier))
+        etat = fiches.lire_dossier(self.server.dossier_fiches)  # relues à chaque affichage
+        return pages.rapport(entree, self.server.jeton, ann, raison, exports.lister(dossier), etat,
+                             self.server.maintenant().date())
+
+    def _fiche(self, ident):
+        """GET /fiche/<id> : l'id doit être [a-z0-9-]+, le fichier est <dossier des fiches>/<id>.md, jamais ailleurs."""
+        trouvee = fiches.trouver(self.server.dossier_fiches, ident)
+        if trouvee is None:
+            return self._erreur(404, "Page introuvable", "Cette fiche n'existe pas.")
+        if isinstance(trouvee, fiches.Illisible):
+            return self._erreur(404, "Fiche illisible", f"Fiche illisible : {trouvee.nom_fichier} : {trouvee.raison}")
+        self._envoyer(200, pages.fiche(trouvee, self.server.jeton, self.server.maintenant().date()))
 
     # ----- GET
 
@@ -105,6 +118,11 @@ class Gestionnaire(BaseHTTPRequestHandler):
             return self._envoyer(200, pages.accueil(stockage.lister(self.server.donnees), jeton))
         if chemin == "/nouveau":
             return self._envoyer(200, pages.formulaire(jeton))
+        if chemin == "/fiches":
+            return self._envoyer(200, pages.liste_fiches(fiches.lire_dossier(self.server.dossier_fiches), jeton,
+                                                         self.server.maintenant().date()))
+        if chemin.startswith("/fiche/"):
+            return self._fiche(unquote(chemin[len("/fiche/"):]))
         segments = self._decouper(chemin)
         if segments:
             dossier = stockage.trouver(self.server.donnees, segments[0], segments[1])
@@ -199,7 +217,8 @@ class Gestionnaire(BaseHTTPRequestHandler):
                     if action == "annoter":
                         nouveau = annotations.annoter(ann, entree.analyse, champs)
                     elif action == "ajouter":
-                        nouveau = annotations.ajouter(ann, champs)
+                        connues = {f.id for f in fiches.lire_dossier(self.server.dossier_fiches).fiches}
+                        nouveau = annotations.ajouter(ann, champs, connues)
                     else:
                         nouveau = annotations.supprimer(ann, champs)
                     annotations.ecrire(dossier, nouveau)

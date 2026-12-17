@@ -5,7 +5,7 @@ from urllib.parse import quote
 
 from .. import cli
 from ..settings import apps_cmp
-from . import catalogue, outils
+from . import catalogue, fiches, outils, rendu_fiche
 
 CSS = """
 body { font-family: system-ui, sans-serif; margin: 2rem auto; max-width: 70rem; padding: 0 1rem; color: #1b1b1b; }
@@ -25,6 +25,11 @@ select { padding: 0.2rem; }
 .outil.barre h3 { text-decoration: line-through; color: #777; }
 .aide { color: #555; font-size: 0.9rem; }
 .alerte { color: #8a1c1c; font-weight: bold; }
+.fiches { margin: 0.2rem 0; }
+.revue-a-faire { color: #8a1c1c; font-weight: bold; }
+.a-verifier { background: #fff3cd; padding: 0 0.2rem; }
+.fiche pre { background: #f4f4f4; padding: 0.6rem; overflow-x: auto; }
+.fiche code { font-family: ui-monospace, monospace; background: #f4f4f4; }
 """
 
 
@@ -76,7 +81,8 @@ def accueil(entrees, jeton):
     for en in entrees:
         client = en.rapport["client"] if en.rapport else en.client_dir
         groupes.setdefault(client, []).append(en)
-    parties = ["<h1>Rapports</h1>"]
+    parties = ["<h1>Rapports</h1>",
+               f'<p class="lien-fiches"><a href="/fiches?jeton={quote(jeton, safe="")}">Fiches de correction</a></p>']
     if not groupes:
         parties.append("<p>Aucun rapport pour l'instant.</p>")
     for client in sorted(groupes, key=lambda c: (c.casefold(), c)):
@@ -106,7 +112,7 @@ def _liste(classe, titre, items):
     return f'<h2>{e(titre)}</h2>\n<ul class="{classe}">\n{lis}\n</ul>'
 
 
-def rapport(en, jeton, ann=None, raison_ann=None, exports=()):
+def rapport(en, jeton, ann=None, raison_ann=None, exports=(), etat_fiches=None, aujourdhui=None):
     if en.rapport is None:
         corps = (f"<h1>Rapport illisible</h1>\n<p>{e(en.client_dir)} / {e(en.nom)}</p>\n"
                  f'<p class="illisible">illisible : {e(en.raison)}</p>')
@@ -137,7 +143,7 @@ def rapport(en, jeton, ann=None, raison_ann=None, exports=()):
                           [f"{u['fichier']} : {u['raison']}" for u in a["non_analyses"]]))
     parties.append(f'<p class="resume">{e(cli.ligne_resume(a))}</p>')
     if ann is not None:
-        parties.append(_annotations(en, a, jeton, ann, raison_ann, exports))
+        parties.append(_annotations(en, a, jeton, ann, raison_ann, exports, etat_fiches, aujourdhui))
     return squelette("Rapport", "\n".join(p for p in parties if p), jeton)
 
 
@@ -168,7 +174,42 @@ def _formulaire_outil(en, jeton, et):
         '<button type="submit">Enregistrer</button>\n</form>')
 
 
-def _bloc_outil(en, jeton, et):
+def _url_fiche(ident, jeton):
+    return f"/fiche/{quote(ident, safe='')}?jeton={quote(jeton, safe='')}"
+
+
+def _revue(f, aujourdhui):
+    return f"revue {f.revue.isoformat()}" + (" · revue à faire" if aujourdhui and fiches.a_revoir(f, aujourdhui) else "")
+
+
+def _ligne_fiches(jeton, et, etat_fiches, aujourdhui):
+    """Vue technique seulement : les fiches liées à l'outil (jamais dans la version client ni dans l'export)."""
+    if etat_fiches is None or not etat_fiches.existe:
+        return ""
+    liees, introuvable = fiches.liees(etat_fiches, et.outil)
+    if introuvable:
+        return f'<p class="fiches">Fiche introuvable : {e(introuvable)}</p>\n'
+    if liees:
+        liens = ", ".join(f'<a href="{e(_url_fiche(f.id, jeton))}">{e(f.titre)} ({e(_revue(f, aujourdhui))})</a>'
+                          for f in liees)
+        return f'<p class="fiches">Fiches : {liens}</p>\n'
+    return "" if et.outil.annexe else '<p class="fiches">Aucune fiche pour cet outil</p>\n'
+
+
+def _etat_fiches(etat_fiches):
+    """Ligne(s) d'état du dossier des fiches en tête de la vue technique : absent, illisible, fiches illisibles."""
+    if etat_fiches is None:
+        return []
+    if not etat_fiches.existe:
+        return [f'<p class="fiches-etat">Aucun dossier de fiches ({e(etat_fiches.dossier)})</p>']
+    if etat_fiches.erreur:
+        return [f'<p class="illisible">Dossier de fiches illisible ({e(etat_fiches.dossier)}) : '
+                f'{e(etat_fiches.erreur)}</p>']
+    return [f'<p class="illisible">Fiche illisible : {e(i.nom_fichier)} : {e(i.raison)}</p>'
+            for i in etat_fiches.illisibles]
+
+
+def _bloc_outil(en, jeton, et, etat_fiches=None, aujourdhui=None):
     o = et.outil
     classe = "outil barre" if et.section == "faux" else "outil"
     situation = catalogue.SITUATIONS.get(et.situation, "Annexe")
@@ -181,21 +222,23 @@ def _bloc_outil(en, jeton, et):
                    "</form>\n") if o.manuelle else ""
     return (f'<section class="{classe}" data-cle="{e(o.cle)}">\n<h3>{e(et.nom)}</h3>\n'
             f'<p class="meta">{e(meta)} · verdict : {e(et.verdict)}</p>\n'
+            + _ligne_fiches(jeton, et, etat_fiches, aujourdhui)
             + _formulaire_outil(en, jeton, et) + suppression + "</section>")
 
 
-def _annotations(en, analyse, jeton, ann, raison_ann, exports):
+def _annotations(en, analyse, jeton, ann, raison_ann, exports, etat_fiches=None, aujourdhui=None):
     base = f"/rapport/{quote(en.client_dir, safe='')}/{quote(en.nom, safe='')}"
     parties = ["<h2>Outils et version client</h2>",
                f'<p><a href="{e(base)}/client" target="_blank" rel="noopener">Ouvrir la version client '
                "(nouvel onglet)</a></p>"]
+    parties.extend(_etat_fiches(etat_fiches))
     if raison_ann:
         parties.append(f'<p class="alerte">annotations illisibles : {e(raison_ann)}</p>\n'
                        "<p>Les annotations et l'export sont désactivés tant que le fichier annotations.json n'est pas "
                        "réparé ou supprimé.</p>")
         return "\n".join(parties)
     for et in outils.etats(analyse, ann):
-        parties.append(_bloc_outil(en, jeton, et))
+        parties.append(_bloc_outil(en, jeton, et, etat_fiches, aujourdhui))
     r = ann["rapport"]
     parties.append(
         "<h2>Rapport client</h2>\n"
@@ -206,6 +249,12 @@ def _annotations(en, analyse, jeton, ann, raison_ann, exports):
         f'{e(r.get("prochaine_etape") or catalogue.PROCHAINE_ETAPE)}</textarea></label>\n'
         '<button type="submit">Enregistrer</button>\n</form>')
     categories = {c: catalogue.CATEGORIES[c].libelle for c in catalogue.CATEGORIES_MANUELLES}
+    choix_fiche = ""
+    if etat_fiches is not None and etat_fiches.existe:
+        options = "".join(f'<option value="{e(f.id)}">{e(f.titre)}</option>'
+                          for f in sorted(etat_fiches.fiches, key=lambda f: (f.titre.casefold(), f.id)))
+        choix_fiche = (f'<label>Fiche (facultative) <select name="fiche"><option value="" selected>(aucune)</option>'
+                       f"{options}</select></label>\n")
     parties.append(
         "<h2>Ajouter un outil constaté</h2>\n"
         f'<form method="post" action="{e(_base(en, jeton, "ajouter"))}">\n'
@@ -214,6 +263,7 @@ def _annotations(en, analyse, jeton, ann, raison_ann, exports):
         "</select></label>\n"
         f'<label>Situation <select name="situation">{_options(tuple(catalogue.SITUATIONS), catalogue.SITUATIONS, "avant")}'
         "</select></label>\n"
+        + choix_fiche +
         '<label>Pourquoi (vide : texte de la catégorie)<textarea name="pourquoi"></textarea></label>\n'
         '<label>Ce qui doit changer (vide : texte de la catégorie)<textarea name="que_faire"></textarea></label>\n'
         '<label>Note interne<textarea name="note_interne"></textarea></label>\n'
@@ -225,3 +275,39 @@ def _annotations(en, analyse, jeton, ann, raison_ann, exports):
         "Enregistrer la version client</button></form>\n"
         + (f'<ul class="exports">\n{liens}\n</ul>' if liens else "<p>Aucun export pour l'instant.</p>"))
     return "\n".join(parties)
+
+
+# ---------- fiches de correction (vue technique seulement) ----------
+
+def _liste_texte(valeurs):
+    return ", ".join(valeurs) if valeurs else "—"
+
+
+def fiche(f, jeton, aujourdhui):
+    a_faire = ('<p class="revue-a-faire">revue à faire</p>\n' if fiches.a_revoir(f, aujourdhui) else "")
+    corps = (f"<h1>{e(f.titre)}</h1>\n<p class=\"revue\">Revue : {e(f.revue.isoformat())}</p>\n{a_faire}"
+             f"<p>S'applique à : {e(_liste_texte(f.s_applique_a))}</p>\n<p>Hôtes : {e(_liste_texte(f.hotes))}</p>\n"
+             '<p class="aide">Fiche interne : jamais montrée au client.</p>\n'
+             f'<div class="fiche">\n{rendu_fiche.rendu(f.corps)}\n</div>')
+    return squelette(f.titre, corps, jeton)
+
+
+def liste_fiches(etat, jeton, aujourdhui):
+    parties = ["<h1>Fiches de correction</h1>"]
+    if not etat.existe:
+        parties.append(f"<p>Aucun dossier de fiches ({e(etat.dossier)})</p>")
+        return squelette("Fiches de correction", "\n".join(parties), jeton)
+    if etat.erreur:
+        parties.append(f'<p class="illisible">Dossier de fiches illisible ({e(etat.dossier)}) : {e(etat.erreur)}</p>')
+    elif not etat.fiches and not etat.illisibles:
+        parties.append("<p>Aucune fiche pour l'instant.</p>")
+    if etat.fiches:
+        lignes = "\n".join(
+            f'<tr class="fiche-ligne"><td><a href="{e(_url_fiche(f.id, jeton))}">{e(f.titre)}</a></td>'
+            f"<td>{e(_revue(f, aujourdhui))}</td><td>{e(_liste_texte(f.s_applique_a))}</td>"
+            f"<td>{e(_liste_texte(f.hotes))}</td></tr>" for f in etat.fiches)
+        parties.append('<table class="fiches">\n<thead><tr><th>Titre</th><th>Revue</th><th>Traceurs</th><th>Hôtes</th>'
+                       f"</tr></thead>\n<tbody>\n{lignes}\n</tbody>\n</table>")
+    parties.extend(f'<p class="illisible">Fiche illisible : {e(i.nom_fichier)} : {e(i.raison)}</p>'
+                   for i in etat.illisibles)
+    return squelette("Fiches de correction", "\n".join(parties), jeton)
