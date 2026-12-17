@@ -99,8 +99,8 @@ def test_LC3_iframe_nue_a_corriger_priorite_haute(s, tmp_path):
 
 
 def test_LC3_un_seul_script_non_conditionne_suffit_a_corriger(s, tmp_path):
-    corps = facade(YT) + "\n" + YT.replace("abc", "nue")
-    page = page_client(s, analyser(s, theme(tmp_path, layout(corps))))
+    # l'iframe nue est dans un fichier sans façade : dans un fichier qui en contient une, elle serait « à vérifier » (LB2b)
+    page = page_client(s, analyser(s, theme(tmp_path, layout(facade(YT)), **{"snippets/nue.liquid": YT.replace("abc", "nue") + "\n"})))
     assert sections(page) == {"a-corriger": ["YouTube"]}
 
 
