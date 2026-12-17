@@ -52,10 +52,15 @@ CATEGORIES = {
         "Votre bandeau cookies",
         "Script de votre outil de gestion du consentement : il doit se charger d'emblée pour afficher le bandeau.",
         "Rien à faire. (Annexe du rapport.)"),
+    "video": Categorie(
+        "Vidéo intégrée",
+        "Le lecteur vidéo d'un service extérieur (YouTube, Vimeo) peut déposer des cookies et suivre le visiteur dès "
+        "l'affichage de la page, avant son accord.",
+        "La vidéo ne doit se charger qu'après l'accord du visiteur ou lorsqu'il clique pour la lire."),
 }
 
 # Catégories proposées pour un outil ajouté à la main.
-CATEGORIES_MANUELLES = ("publicite", "audience", "sessions", "emailing", "balises", "inconnu")
+CATEGORIES_MANUELLES = ("publicite", "audience", "sessions", "emailing", "balises", "video", "inconnu")
 
 # Clé = nom du traceur tel que l'outil le donne. Pour « tiers non identifié » et « bibliothèque (CDN public) »,
 # le nom affiché est calculé (le site) : il est vide ici.
@@ -87,12 +92,17 @@ TRACEURS = {
     "bibliothèque (CDN public)": Traceur("", "technique", "Bibliothèque de code hébergée sur un serveur public."),
     "CMP (Cookiebot)": Traceur("Cookiebot", "bandeau", "Votre outil de bandeau cookies."),
     "CMP (OneTrust)": Traceur("OneTrust", "bandeau", "Votre outil de bandeau cookies."),
+    "YouTube": Traceur("YouTube", "video", "Lecteur vidéo YouTube intégré à vos pages."),
+    "Vimeo": Traceur("Vimeo", "video", "Lecteur vidéo Vimeo intégré à vos pages."),
+    "Vidéo externe (YouTube ou Vimeo)": Traceur("Vidéo YouTube ou Vimeo", "video",
+                                                "Lecteur vidéo YouTube ou Vimeo intégré à vos pages."),
 }
 
 SITUATIONS = {
     "avant": "Se déclenche avant le consentement",
     "confirmer": "Probablement bloqué par votre bandeau, à confirmer",
     "attend": "Attend le consentement",
+    "clic": "Se lance seulement quand le visiteur clique",
 }
 
 RESUME_UN = "Sur votre thème, **{n} outil** se déclenche avant que le visiteur ait donné son accord."

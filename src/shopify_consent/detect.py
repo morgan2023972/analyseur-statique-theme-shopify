@@ -4,8 +4,9 @@ from dataclasses import replace
 from urllib.parse import parse_qs, urlparse
 
 from .liquid import mask_liquid_comments
-from .model import (BIBLIOTHEQUE, CMP_AUTO, CMP_COOKIEBOT, CMP_ONETRUST, CONDITIONNE, GOOGLE_ADS, GOOGLE_NON_IDENTIFIE,
-                    HORS_CODE_1, INCONNU, NON_CONDITIONNE, Finding)
+from .model import (BIBLIOTHEQUE, CHARGEMENT_DIFFERE_A_VERIFIER, CLIC_POUR_LIRE, CLIC_POUR_LIRE_A_VERIFIER, CMP_AUTO,
+                    CMP_COOKIEBOT, CMP_ONETRUST, CONDITIONNE, GOOGLE_ADS, GOOGLE_NON_IDENTIFIE, HORS_CODE_1, INCONNU,
+                    NON_CONDITIONNE, VIDEO_EXTERNE, Finding)
 
 SCRIPT_RE = re.compile(r"<script\b([^>]*)>(.*?)</script\s*>", re.S | re.I)
 ATTR_RE = re.compile(r"""([\w:-]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+)))?""")
@@ -35,6 +36,15 @@ REGEX_APRES_MOT = frozenset({"return", "typeof", "case", "in", "of", "delete", "
 
 NOSCRIPT_RE = re.compile(r"<noscript\b[^>]*>(.*?)</noscript\s*>", re.S | re.I)
 NOSCRIPT_TAG_RE = re.compile(r"<(img|iframe)\b([^>]*)>", re.S | re.I)
+
+# Vidéos YouTube et Vimeo dans le Liquid (V2.10). Un « > » dans une balise Liquid ({% if a > b %}) ne ferme pas la balise HTML.
+LIQUID_OU_CAR = r"(?:\{\{.*?\}\}|\{%.*?%\}|[^>{]|\{(?![{%]))"
+IFRAME_RE = re.compile(r"<iframe(?![\w-])(" + LIQUID_OU_CAR + r"*)>", re.S | re.I)
+FACADE_RE = re.compile(r"<(/?)(template|deferred-media)(?![\w-])" + LIQUID_OU_CAR + r"*>", re.S | re.I)
+# Exiger « // » écarte un sélecteur CSS (iframe[src*="youtube.com/embed"]) ou un nom nu.
+VIDEO_URL_RE = re.compile(r"(?:https?:)?//(?:[\w-]+\.)?(?:youtube(?:-nocookie)?\.com/embed/|player\.vimeo\.com/video/)", re.I)
+VIDEO_FILTRE_RE = re.compile(r"\|\s*(external_video_tag)(?![\w-])")
+CHAINE_RE = re.compile(r"'[^'\n]*'|\"[^\"\n]*\"")
 
 # (b) CMP en blocage manuel (liste fermée) ; valeurs comparées sans casse, classes séparées par des blancs.
 ONETRUST_CLASSE_RE = re.compile(r"optanon-category-c\d")
@@ -111,6 +121,10 @@ def tracker_for_url(url):
         return "Meta Pixel"
     if "analytics.tiktok.com" in u:
         return "TikTok"
+    if "youtube.com/iframe_api" in u or "youtube.com/embed/" in u or "youtube-nocookie.com/embed/" in u:
+        return "YouTube"
+    if "player.vimeo.com" in u:
+        return "Vimeo"
     if "static.hotjar.com" in u:
         return "Hotjar"
     if "clarity.ms" in u:
@@ -410,6 +424,112 @@ def _nom_noscript(url):
     return INCONNU
 
 
+def _zones_facade(text):
+    """Zones (début de la balise ouvrante, fin de la balise fermante) des <template> et <deferred-media> fermés.
+    Une fermeture ferme la dernière ouverture du même nom ; une ouverture jamais fermée ne donne pas de zone."""
+    piles = {"template": [], "deferred-media": []}
+    zones = {"template": [], "deferred-media": []}
+    for m in FACADE_RE.finditer(text):
+        nom = m.group(2).lower()
+        if not m.group(1):
+            piles[nom].append(m.start())
+        elif piles[nom]:
+            zones[nom].append((piles[nom].pop(), m.end()))
+    return zones
+
+
+def _facade(zones, pos):
+    """Condition « clic pour lire » d'une vidéo placée en `pos`, ou None. Sûre : dans un <template> lui-même dans un
+    <deferred-media> (motif Dawn). À vérifier : dans un <template> hors <deferred-media>, ou hors <template> dans un
+    fichier qui contient un <deferred-media> avec un <template> (motif Horizon : vidéo préparée puis affichée dans la
+    façade, parfois aussi hors façade selon un réglage de la boutique)."""
+    def dans(t, d):
+        return d[0] <= t[0] and t[1] <= d[1]
+
+    couples = [(t, d) for t in zones["template"] for d in zones["deferred-media"] if dans(t, d)]
+    templates = [t for t in zones["template"] if t[0] <= pos < t[1]]
+    if templates:
+        return CLIC_POUR_LIRE if any(t == c[0] for t in templates for c in couples) else CLIC_POUR_LIRE_A_VERIFIER
+    return CLIC_POUR_LIRE_A_VERIFIER if couples else None
+
+
+def _chaine_autour(text, pos):
+    """Chaîne entre apostrophes ou guillemets qui contient `pos`, sur la même ligne ; à défaut, le jeton d'URL."""
+    debut = text.rfind("\n", 0, pos) + 1
+    fin = text.find("\n", pos)
+    ligne = text[debut:len(text) if fin < 0 else fin]
+    for q in CHAINE_RE.finditer(ligne):
+        if q.start() <= pos - debut < q.end():
+            return q.group(0)[1:-1]
+    return re.match(r"[^\s'\"<>)]+", text[pos:]).group(0)
+
+
+def _candidats_video(text, exclu):
+    """Vidéos YouTube et Vimeo d'un fichier .liquid : [(position, url_ou_signature, traceur, differe)]. `exclu(pos)` écarte
+    l'intérieur des <noscript>. LA1 : <iframe> dont la src est une URL vidéo ; B1 : <iframe> sans src vidéo dont un attribut
+    data-* en porte une (differe) ; LA2 : URL vidéo littérale ailleurs (jamais dans une balise <iframe>, déjà jugée) ;
+    LA3 : filtre external_video_tag. Les autres iframes sont ignorées."""
+    candidats, iframes = [], []
+    for m in IFRAME_RE.finditer(text):
+        iframes.append((m.start(), m.end()))
+        if exclu(m.start()):
+            continue
+        attrs = _attrs(m.group(1))
+        src = attrs.get("src", "").strip()
+        v = VIDEO_URL_RE.search(src)
+        if v:
+            candidats.append((m.start(), src, tracker_for_url(v.group(0)), False))
+            continue
+        for nom, valeur in attrs.items():
+            v = VIDEO_URL_RE.search(valeur) if nom.startswith("data-") else None
+            if v:
+                candidats.append((m.start(), valeur.strip(), tracker_for_url(v.group(0)), True))
+                break
+    for m in VIDEO_URL_RE.finditer(text):
+        if exclu(m.start()) or any(a <= m.start() < b for a, b in iframes):
+            continue
+        candidats.append((m.start(), _chaine_autour(text, m.start()), tracker_for_url(m.group(0)), False))
+    for m in VIDEO_FILTRE_RE.finditer(text):
+        if not exclu(m.start(1)):
+            candidats.append((m.start(1), "external_video_tag", VIDEO_EXTERNE, False))
+    return sorted(candidats)
+
+
+def _trouvailles_video(text, relpath, line_of, noscripts, scripts):
+    """Trouvailles vidéo d'un fichier : [(Finding, position)]. Une même vidéo (ligne, url_ou_signature) n'est comptée qu'une
+    fois. La façade (LB) l'emporte ; sinon un attribut data-* donne « chargement différé » (B1) ; sinon la vidéo est
+    non conditionnée, sauf si elle est dans un <script> inline marqué par une CMP (b) ou placée après un appel de
+    consentement (a). (c) et (d) s'appliquent ensuite, comme pour les scripts."""
+    zones = _zones_facade(text)
+    juges = {}
+    vus, res = set(), []
+
+    def statut_script(pos):
+        for debut, fin, body, status in scripts:
+            if debut <= pos < fin:
+                if status == CONDITIONNE:
+                    return CONDITIONNE
+                if debut not in juges:
+                    juges[debut] = _juge_consentement(body)
+                return CONDITIONNE if juges[debut](pos - debut) else NON_CONDITIONNE
+        return NON_CONDITIONNE
+
+    for pos, url, traceur, differe in _candidats_video(text, lambda p: any(a <= p < b for a, b in noscripts)):
+        ligne = line_of(pos)
+        if (ligne, url) in vus:
+            continue
+        vus.add((ligne, url))
+        facade = _facade(zones, pos)
+        if facade:
+            f = Finding(relpath, ligne, url, traceur, CONDITIONNE, facade)
+        elif differe:
+            f = Finding(relpath, ligne, url, traceur, CONDITIONNE, CHARGEMENT_DIFFERE_A_VERIFIER)
+        else:
+            f = Finding(relpath, ligne, url, traceur, statut_script(pos))
+        res.append((f, pos))
+    return res
+
+
 def analyze(text, relpath):
     """Retourne la liste des Finding d'un fichier."""
     text = _blank_html_comments(mask_liquid_comments(text))
@@ -420,6 +540,7 @@ def analyze(text, relpath):
         return text.count("\n", 0, pos) + 1
 
     balise = {}  # id(trouvaille) -> (début de sa balise, data-cookieconsent="ignore") : pour la règle (d)
+    scripts = []  # (début du corps, fin, corps, statut (b)) des <script> inline : pour la règle (a) des vidéos
     zone_auto = None  # (d) : fin de la première balise uc.js en blocage automatique
 
     # 1 et 3 : balises <script>
@@ -439,6 +560,7 @@ def analyze(text, relpath):
                     balise[id(f)] = (m.start(), ignore)
                     findings.append(f)
             continue
+        scripts.append((m.start(2), m.end(2), body, status))
         bloc = _trouvailles_inline(body, relpath, lambda pos: line, status)
         if len(bloc) == 1 and bloc[0].traceur == "GA4" and bloc[0].url_ou_signature == "gtag(":
             gtag_seuls.append(bloc[0])
@@ -456,6 +578,13 @@ def analyze(text, relpath):
             f = Finding(relpath, line_of(m.start()), url, tracker_for_url(url), NON_CONDITIONNE)
             balise[id(f)] = (m.start(), False)
             findings.append(f)
+
+    # LA, LB, B1 : vidéos YouTube et Vimeo (iframe, URL littérale, filtre external_video_tag)
+    noscripts = [(ns.start(1), ns.end(1)) for ns in NOSCRIPT_RE.finditer(text)]
+    for f, pos in _trouvailles_video(text, relpath, line_of, noscripts, scripts):
+        if f.statut == NON_CONDITIONNE:
+            balise[id(f)] = (pos, False)
+        findings.append(f)
 
     # HC : pixels de secours <noscript> (img et iframe à src externe) : toujours non conditionnés, hors (c) et (d)
     for ns in NOSCRIPT_RE.finditer(text):

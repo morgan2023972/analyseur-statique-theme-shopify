@@ -6,11 +6,17 @@ from pathlib import Path
 
 from .detect import analyze, analyze_asset
 from .liquid import LiquidSyntaxError, check_blocks
-from .model import APP_CMP, BIBLIOTHEQUE, CMP_AUTO, CMPS, CONDITIONNE, HORS_CODE_1, NON_CONDITIONNE, Unanalyzed
+from .model import (APP_CMP, BIBLIOTHEQUE, CHARGEMENT_DIFFERE_A_VERIFIER, CLIC_POUR_LIRE, CLIC_POUR_LIRE_A_VERIFIER, CMP_AUTO,
+                    CMPS, CONDITIONNE, HORS_CODE_1, NON_CONDITIONNE, Unanalyzed)
 from .settings import apps_actives, apps_blocs, apps_cmp
 from .theme import ThemeError, collect, collect_assets, is_liquid_asset, rel
 
 LABEL = {CONDITIONNE: "conditionné", NON_CONDITIONNE: "non conditionné"}
+LABEL_CONDITION = {
+    CLIC_POUR_LIRE: "conditionné (clic pour lire)",
+    CLIC_POUR_LIRE_A_VERIFIER: "conditionné (clic pour lire, à vérifier)",
+    CHARGEMENT_DIFFERE_A_VERIFIER: "conditionné (chargement différé, à vérifier)",
+}
 
 
 def run(root):
@@ -92,6 +98,8 @@ def libelle(t, cmp_):
         return "conditionné par blocage auto Cookiebot (à vérifier)"
     if t.get("condition") == APP_CMP:
         return f"conditionné par app CMP {cmp_} (à vérifier)"
+    if t.get("condition") in LABEL_CONDITION:
+        return LABEL_CONDITION[t["condition"]]
     return LABEL[t["statut"]]
 
 

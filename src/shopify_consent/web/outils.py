@@ -4,7 +4,7 @@ from dataclasses import dataclass, field
 
 from .. import cli
 from ..detect import _hote
-from ..model import BIBLIOTHEQUE, CMPS, INCONNU
+from ..model import BIBLIOTHEQUE, CLIC_POUR_LIRE, CMPS, INCONNU
 from . import catalogue
 
 # Suffixes à deux niveaux les plus courants : « mercadopago.com.ar » reste « mercadopago.com.ar », pas « com.ar ».
@@ -16,7 +16,7 @@ RANG_SECTION = {"a-corriger": 0, "a-confirmer": 1, "deja-en-regle": 2, "annexe":
 RANG_PRIORITE = {"haute": 0, "moyenne": 1, "basse": 2}
 SECTION_DU_VERDICT = {"a_corriger": "a-corriger", "a_confirmer": "a-confirmer", "conforme": "deja-en-regle",
                       "exempte": "deja-en-regle", "faux_positif": "faux"}
-VERDICT_DE_LA_SITUATION = {"avant": "a_corriger", "confirmer": "a_confirmer", "attend": "conforme"}
+VERDICT_DE_LA_SITUATION = {"avant": "a_corriger", "confirmer": "a_confirmer", "attend": "conforme", "clic": "conforme"}
 CATEGORIES_HAUTES = ("publicite", "audience", "sessions", "emailing")
 
 
@@ -49,7 +49,7 @@ class Outil:
     site: str = ""
     lignes: list = field(default_factory=list)
     annexe: bool = False
-    situation: str | None = None  # avant, confirmer, attend (None en annexe)
+    situation: str | None = None  # avant, confirmer, attend, clic (None en annexe)
     manuelle: dict | None = None
 
 
@@ -83,8 +83,10 @@ def grouper(analyse):
             continue
         if any(cli.compte_json(t) for t in o.lignes):
             o.situation = "avant"
-        elif any(t.get("condition") for t in o.lignes):
-            o.situation = "confirmer"
+        elif any(t.get("condition") not in (None, CLIC_POUR_LIRE) for t in o.lignes):
+            o.situation = "confirmer"  # app CMP, Cookiebot auto, « clic pour lire (à vérifier) », chargement différé
+        elif all(t.get("condition") == CLIC_POUR_LIRE for t in o.lignes):
+            o.situation = "clic"  # le lecteur ne se charge qu'au clic du visiteur
         else:
             o.situation = "attend"
     return list(outils.values())
@@ -125,7 +127,7 @@ def priorite_defaut(o):
         return "basse"
     if o.situation == "confirmer":
         return "moyenne"
-    if cat in CATEGORIES_HAUTES or (cat == "balises" and o.situation == "avant"):
+    if cat in CATEGORIES_HAUTES or (cat in ("balises", "video") and o.situation == "avant"):
         return "haute"
     return "moyenne" if cat == "inconnu" else "basse"
 
