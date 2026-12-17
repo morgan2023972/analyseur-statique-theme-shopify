@@ -55,11 +55,24 @@ def test_E1_dawn_v16_2_0(run, fx):
     root = fx("e1_dawn")
     assert "v16.2.0" in (root / "SOURCE.txt").read_text(encoding="utf-8")
     res = run(root, "--json")
-    assert res.json() == {"trouvailles": [], "non_analyses": [], "apps_actives": [], "apps_blocs": [], "code_sortie": 0}  # V2.2 : apps_actives toujours présente ; V2.6 : apps_blocs toujours présente
+    d = res.json()
+    # V2.10 : les 8 vidéos de Dawn (4 iframes, 4 filtres external_video_tag), toutes en « clic pour lire » ; V2.2 : apps_actives toujours présente ; V2.6 : apps_blocs toujours présente
+    assert {k: v for k, v in d.items() if k != "trouvailles"} == {"non_analyses": [], "apps_actives": [], "apps_blocs": [], "code_sortie": 0}
+    assert sorted((t["fichier"], t["ligne"], t["traceur"], t["statut"], t["condition"]) for t in d["trouvailles"]) == [
+        ("sections/collage.liquid", 189, "YouTube", "conditionne", "clic_pour_lire"),
+        ("sections/collage.liquid", 197, "Vimeo", "conditionne", "clic_pour_lire"),
+        ("sections/video.liquid", 91, "YouTube", "conditionne", "clic_pour_lire"),
+        ("sections/video.liquid", 99, "Vimeo", "conditionne", "clic_pour_lire"),
+        ("snippets/product-media.liquid", 81, "Vidéo externe (YouTube ou Vimeo)", "conditionne", "clic_pour_lire"),
+        ("snippets/product-media.liquid", 87, "Vidéo externe (YouTube ou Vimeo)", "conditionne", "clic_pour_lire"),
+        ("snippets/product-thumbnail.liquid", 133, "Vidéo externe (YouTube ou Vimeo)", "conditionne", "clic_pour_lire"),
+        ("snippets/product-thumbnail.liquid", 135, "Vidéo externe (YouTube ou Vimeo)", "conditionne", "clic_pour_lire"),
+    ]
     assert res.code == 0
     res = run(root)
     assert res.code == 0
-    assert "aucun script tiers détecté" in res.out
+    assert res.out.count("[conditionné (clic pour lire)]") == 8
+    assert "8 script(s) tiers, 0 non conditionné(s), 0 fichier(s) non analysé(s)" in res.out
 
 
 # ---------- F3 : échec global en --json ----------

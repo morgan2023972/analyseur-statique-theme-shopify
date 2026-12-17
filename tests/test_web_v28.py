@@ -3,7 +3,7 @@ client, JD annotations, JE outils ajoutés à la main, JF export, JG catalogue e
 
 Réutilise les outils de test_web_v27 (serveur dans un fil, port 0, horloge injectée, requêtes http.client) sans en
 importer les tests. Les thèmes sont écrits dans tmp_path : « kamato » est reconstitué (9 lignes), « Horizon » est
-remplacé par e1_dawn (aucune trouvaille). Sortie comparée en UTF-8 et LF ; aucun ordre supposé, sauf JB5 et JC1.
+remplacé par e1_dawn (8 vidéos en « clic pour lire », V2.10). Sortie comparée en UTF-8 et LF ; aucun ordre supposé, sauf JB5 et JC1.
 """
 import ast
 import html
@@ -21,8 +21,8 @@ from test_web_v27 import (DEBUT, GTM_NOSCRIPT, META_JS, ROOT, UC_AUTO, UUID, ana
                           ecrire_rapport, get, poster, rapports, req, s, theme_cmp_app, txt, un_rapport, vide)  # noqa: F401
 
 K_META = "Meta Pixel"
-K_YT = "tiers non identifié|youtube.com"
-K_VIMEO = "tiers non identifié|vimeo.com"
+K_YT = "YouTube"  # V2.10 : iframe_api et player.js sont nommés
+K_VIMEO = "Vimeo"
 K_MP = "tiers non identifié|mercadopago.com"
 K_JQ = "bibliothèque (CDN public)|code.jquery.com"
 NOM_META = "Pixel Meta (Facebook, Instagram)"
@@ -67,6 +67,10 @@ CATEGORIES_ATTENDUES = {
     "bandeau": ("Votre bandeau cookies",
                 "Script de votre outil de gestion du consentement : il doit se charger d'emblée pour afficher le bandeau.",
                 "Rien à faire. (Annexe du rapport.)"),
+    "video": ("Vidéo intégrée",
+              "Le lecteur vidéo d'un service extérieur (YouTube, Vimeo) peut déposer des cookies et suivre le visiteur "
+              "dès l'affichage de la page, avant son accord.",
+              "La vidéo ne doit se charger qu'après l'accord du visiteur ou lorsqu'il clique pour la lire."),
 }
 TRACEURS_ATTENDUS = {
     "GA4": ("Google Analytics 4", "audience", "Statistiques de visite de Google."),
@@ -91,11 +95,16 @@ TRACEURS_ATTENDUS = {
     "bibliothèque (CDN public)": ("", "technique", "Bibliothèque de code hébergée sur un serveur public."),
     "CMP (Cookiebot)": ("Cookiebot", "bandeau", "Votre outil de bandeau cookies."),
     "CMP (OneTrust)": ("OneTrust", "bandeau", "Votre outil de bandeau cookies."),
+    "YouTube": ("YouTube", "video", "Lecteur vidéo YouTube intégré à vos pages."),
+    "Vimeo": ("Vimeo", "video", "Lecteur vidéo Vimeo intégré à vos pages."),
+    "Vidéo externe (YouTube ou Vimeo)": ("Vidéo YouTube ou Vimeo", "video",
+                                         "Lecteur vidéo YouTube ou Vimeo intégré à vos pages."),
 }
 SITUATIONS_ATTENDUES = {
     "avant": "Se déclenche avant le consentement",
     "confirmer": "Probablement bloqué par votre bandeau, à confirmer",
     "attend": "Attend le consentement",
+    "clic": "Se lance seulement quand le visiteur clique",
 }
 RESUME_UN = "Sur votre thème, **{n} outil** se déclenche avant que le visiteur ait donné son accord."
 RESUME_PLUSIEURS = "Sur votre thème, **{n} outils** se déclenchent avant que le visiteur ait donné son accord."
@@ -256,7 +265,7 @@ def test_JA3_message_suivi_de_l_invitation(s, tmp_path, chemin_fn):
 def test_JB1_kamato_cinq_outils_et_annexe(s, tmp_path):
     page = page_client(s, analyser(s, kamato(tmp_path)))
     sec = sections(page)
-    assert sorted(sec["a-corriger"]) == sorted([NOM_META, "youtube.com", "vimeo.com", "mercadopago.com"])
+    assert sorted(sec["a-corriger"]) == sorted([NOM_META, "YouTube", "Vimeo", "mercadopago.com"])
     assert sorted(sec["annexe"]) == ["ajax.googleapis.com", "code.jquery.com"]
     assert "a-confirmer" not in sec and "deja-en-regle" not in sec
     assert all("Se déclenche avant le consentement" in bloc_outil(page, n) for n in sec["a-corriger"])
@@ -387,7 +396,11 @@ def test_JC3_resume_zero(s, tmp_path):
     page = page_client(s, analyser(s, copie("e1_dawn", tmp_path / "horizon")))
     assert resume(page) == RESUME_ZERO
     assert PORTEE in txt(page)
-    assert not sections(page)
+    # V2.10 : les 8 vidéos de Dawn sont en « clic pour lire » : trois outils « Déjà en règle », aucune autre section
+    assert {k: sorted(v) for k, v in sections(page).items()} == {
+        "deja-en-regle": sorted(["YouTube", "Vimeo", "Vidéo YouTube ou Vimeo"])}
+    for nom in ("YouTube", "Vimeo", "Vidéo YouTube ou Vimeo"):
+        assert "Se lance seulement quand le visiteur clique" in bloc_outil(page, nom)
 
 
 def test_JC4_texte_saisi_echappe(s, tmp_path):
@@ -440,12 +453,12 @@ def test_JD2_faux_positif(s, tmp_path):
     dossier = analyser(s, kamato(tmp_path))
     assert annoter(s, dossier, K_VIMEO, verdict="faux_positif").status == 303
     page = page_client(s, dossier)
-    assert "vimeo.com" not in page
+    assert "Vimeo" not in [n for noms in sections(page).values() for n in noms]  # le texte de YouTube cite « Vimeo »
     assert resume(page).startswith("Sur votre thème, 3 outils")
     technique = page_technique(s, dossier)
     barres = re.findall(r'<section class="outil[^"]*\bbarre\b[^"]*" data-cle="([^"]*)"', technique)
     assert [html.unescape(k) for k in barres] == [K_VIMEO]
-    assert "faux_positif" in re.search(r'data-cle="tiers non identifié\|vimeo\.com">(.*?)</section>', technique, re.S).group(1)
+    assert "faux_positif" in re.search(r'data-cle="Vimeo">(.*?)</section>', technique, re.S).group(1)
 
 
 def test_JD3_note_interne_jamais_chez_le_client(s, tmp_path):
@@ -704,8 +717,8 @@ def test_JF2_export_fige_et_nouveaux_fichiers(s, tmp_path):
     assert sorted(p.name for p in (dossier / "exports").iterdir()) == ["client-2026-12-16_100000-2.html",
                                                                        "client-2026-12-16_100000.html"]
     assert premier.read_bytes() == avant
-    assert "vimeo.com" in avant.decode("utf-8")
-    assert "vimeo.com" not in (dossier / "exports" / "client-2026-12-16_100000-2.html").read_text(encoding="utf-8")
+    assert "<h3>Vimeo</h3>" in avant.decode("utf-8")
+    assert "<h3>Vimeo</h3>" not in (dossier / "exports" / "client-2026-12-16_100000-2.html").read_text(encoding="utf-8")
     s.horloge["t"] += timedelta(seconds=5)
     post_form(s, dossier, "exporter")
     assert (dossier / "exports" / "client-2026-12-16_100005.html").is_file()

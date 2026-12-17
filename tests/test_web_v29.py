@@ -281,18 +281,20 @@ def test_KC1_traceur(s, tmp_path):
 def test_KC2_hotes(s, tmp_path):
     dossier = analyser(s, kamato(tmp_path))
     poser(fiches_de(s), VIDEO)
+    ecrire_fiche(fiches_de(s), "marchand.md", fiche_texte("marchand", "Fiche du marchand", hotes="mercadopago.com"))
     page = page_technique(s, dossier)
-    for cle in (K_YT, K_VIMEO):
+    for cle in (K_YT, K_VIMEO):  # V2.10 : YouTube et Vimeo sont des traceurs nommés, liés par s_applique_a
         assert liens_fiches(bloc_technique(page, cle)) == ["video-integree"], cle
-    assert not liens_fiches(bloc_technique(page, K_MP)) and not liens_fiches(bloc_technique(page, K_META))
+    assert liens_fiches(bloc_technique(page, K_MP)) == ["marchand"]  # « tiers non identifié » : liaison par hôte
+    assert not liens_fiches(bloc_technique(page, K_META))
 
 
 def test_KC2_hote_casse_ignoree(s, tmp_path):
     dossier = analyser(s, kamato(tmp_path))
-    ecrire_fiche(fiches_de(s), "hote-majuscule.md", fiche_texte("hote-majuscule", "Hôte en majuscules", hotes="YouTube.COM"))
+    ecrire_fiche(fiches_de(s), "hote-majuscule.md", fiche_texte("hote-majuscule", "Hôte en majuscules", hotes="MercadoPago.COM"))
     page = page_technique(s, dossier)
-    assert liens_fiches(bloc_technique(page, K_YT)) == ["hote-majuscule"]
-    assert not liens_fiches(bloc_technique(page, K_VIMEO))
+    assert liens_fiches(bloc_technique(page, K_MP)) == ["hote-majuscule"]
+    assert not liens_fiches(bloc_technique(page, K_META)) and not liens_fiches(bloc_technique(page, K_YT))
 
 
 def test_KC3_outil_sans_fiche(s, tmp_path):
