@@ -466,7 +466,7 @@ def _chaine_autour(text, pos):
 
 def _candidats_video(text, exclu):
     """Vidéos YouTube et Vimeo d'un fichier .liquid : [(position, url_ou_signature, traceur, differe)]. `exclu(pos)` écarte
-    l'intérieur des <noscript>. LA1 : <iframe> dont la src est une URL vidéo ; B1 : <iframe> sans src vidéo dont un attribut
+    l'intérieur des <noscript> et des <script type="application/ld+json">. LA1 : <iframe> dont la src est une URL vidéo ; B1 : <iframe> sans src vidéo dont un attribut
     data-* en porte une (differe) ; LA2 : URL vidéo littérale ailleurs (jamais dans une balise <iframe>, déjà jugée) ;
     LA3 : filtre external_video_tag. Les autres iframes sont ignorées."""
     candidats, iframes = [], []
@@ -542,6 +542,7 @@ def analyze(text, relpath):
     balise = {}  # id(trouvaille) -> (début de sa balise, data-cookieconsent="ignore") : pour la règle (d)
     scripts = []  # (début du corps, fin, corps, statut (b)) des <script> inline : pour la règle (a) des vidéos
     zone_auto = None  # (d) : fin de la première balise uc.js en blocage automatique
+    ldjson = []  # corps des <script type="application/ld+json"> : données structurées, jamais lues comme vidéo
 
     # 1 et 3 : balises <script>
     for m in SCRIPT_RE.finditer(text):
@@ -550,6 +551,8 @@ def analyze(text, relpath):
         line = line_of(m.start())
         if zone_auto is None and _uc_auto(attrs):
             zone_auto = m.end()
+        if _valeur(attrs, "type") == "application/ld+json":
+            ldjson.append((m.start(2), m.end(2)))
         ignore = _valeur(attrs, "data-cookieconsent") == "ignore"
         status = CONDITIONNE if _marquage_cmp(attrs) else NON_CONDITIONNE
         urls_balise = list(dict.fromkeys(attrs[a] for a in ATTRS_URL if attrs.get(a) is not None))
@@ -581,7 +584,7 @@ def analyze(text, relpath):
 
     # LA, LB, B1 : vidéos YouTube et Vimeo (iframe, URL littérale, filtre external_video_tag)
     noscripts = [(ns.start(1), ns.end(1)) for ns in NOSCRIPT_RE.finditer(text)]
-    for f, pos in _trouvailles_video(text, relpath, line_of, noscripts, scripts):
+    for f, pos in _trouvailles_video(text, relpath, line_of, noscripts + ldjson, scripts):
         if f.statut == NON_CONDITIONNE:
             balise[id(f)] = (pos, False)
         findings.append(f)
