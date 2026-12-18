@@ -196,6 +196,8 @@ Sans installation : `PYTHONPATH=src python -m shopify_consent.web` (PowerShell :
 
 ## Limites connues
 
+- **Hook allégé (V2.11).** Le hook ne garantit plus que toute la suite est verte : il ne lance que les tests de la version et le noyau. Un `feat:` peut casser un test hors sélection, que seule la CI voit après le push (l'administrateur pousse sur `master` sans passer par la protection de branche). Le correctif se fait par un nouveau commit. Le job Windows est informatif : un test rouge sous Windows seulement laisse `master` fusionnable.
+
 - **L1 : `render` non suivi (faux positif connu).** Si `layout/theme.liquid` contient un bloc script qui appelle
   `analyticsProcessingAllowed()` puis `{% render 'tracker' %}`, et que `snippets/tracker.liquid` contient `fbq(`,
   le snippet est signalé non conditionné, car chaque fichier est jugé seul.
@@ -335,7 +337,7 @@ Une issue ouverte par `morgan2023972` reçoit le label `factory` : le workflow `
 
 ## Tests
 
-### Vérificateur : `python scripts/verifier.py [<commit_tests>] [--sans-reseau] [--rapide]`
+### Vérificateur : `python scripts/verifier.py [<commit_tests>] [--sans-reseau] [--rapide] [--hook]`
 
 Sans argument, la référence est le dernier commit dont le message commence par `tests:` (code 2 s'il n'y en a pas).
 Une référence explicite doit elle aussi être un commit `tests:`, et être le DERNIER : un commit `tests:` postérieur donne le code 2
@@ -353,20 +355,24 @@ et l'affiche en direct (mêmes octets), et sort avec 0 si pytest est vert, 1 sin
 Code 2 : dépôt git invalide, hash inexistant, référence qui n'est pas le dernier commit `tests:`, ou aucun commit `tests:`.
 `--sans-reseau` exclut les tests marqués `reseau` (`-m "not reseau"`), `--rapide` ceux marqués `lent` (tests qui créent des dépôts git temporaires ou lancent le hook) ; les deux se combinent (`-m "not reseau and not lent"`). Le message d'un refus pour un fichier hors périmètre cite les chemins autorisés (`AUTORISES`).
 
+`--hook` (mode du hook git, V2.11) implique `--sans-reseau --rapide` et fait le même contrôle de périmètre, avant tout pytest ; il lance ensuite pytest sur les seuls fichiers de tests de la version et sur le noyau (`tests/test_acceptance.py`), sans `-n auto`. Les fichiers de la version sont les `tests/test_*.py` ajoutés ou modifiés par la série de commits `tests:` consécutifs qui se termine à la référence (on remonte depuis la référence tant que le sujet commence par `tests:`, jusqu'au premier commit au plus) ; un fichier supprimé depuis est ignoré. Une série sans aucun `tests/test_*.py` (fixtures ou `conftest.py` seulement) lance le noyau seul (« aucun fichier de tests de la version »). Il affiche les fichiers lancés, « N fichiers de tests sur M ; la suite complète tourne en CI » et, à la fin, « durée totale du hook : … ». `--hook` ne se combine pas avec `--pr` (code 2).
+
 ### Hook git : `python scripts/installer_hook.py`
 
 Installe `.git/hooks/commit-msg` (relancer l'installateur remplace le hook ; un hook étranger est sauvegardé en `commit-msg.avant-installation`).
 Pour un message `tests: ajouter <Traceur>`, le hook lance `tests/test_traceur_<nom>.py` (nom en minuscules, sans espaces) : il refuse le commit si le fichier est absent, si un test est vert ou si pytest ne sort pas en échec d'assertion, et sinon ajoute la sortie pytest brute à la fin du message. Il laisse passer tout autre message qui commence par `tests:`. Sinon il refuse le commit s'il reste des modifications non indexées sur des fichiers suivis
-(« indexe ou git stash »), puis lance `scripts/verifier.py --sans-reseau --rapide` et bloque le commit si le code n'est pas 0, en affichant la sortie.
+(« indexe ou git stash »), puis lance `scripts/verifier.py --hook` (tests de la version et noyau seulement ; la suite complète tourne en CI) et bloque le commit si le code n'est pas 0, en affichant la sortie.
 Sous Windows, Git for Windows exécute le hook avec son `sh` ; le hook appelle le chemin absolu de l'interpréteur Python qui a lancé l'installateur
 (il ne dépend pas du `PATH`) et il est écrit avec des fins de ligne LF. Si cet interpréteur disparaît (venv supprimé), relancer l'installateur.
 Le contournement (`git commit --no-verify`) est interdit par `CLAUDE.md` et par `.claude/settings.json`.
 
 ### CI GitHub
 
-`.github/workflows/verifier.yml` (ubuntu-latest, Python 3.11, `fetch-depth: 0`, pytest et pytest-xdist) lance `python scripts/verifier.py` sur chaque `push` et `pull_request` : référence automatique et suite COMPLÈTE (tests `reseau` et `lent` inclus). Le hook local, lui, ne lance que les tests rapides ; la durée dépend fortement du poste (le coût vient du démarrage de Python pour chaque test de thème).
+`.github/workflows/verifier.yml` (ubuntu-latest, Python 3.11, `fetch-depth: 0`, pytest et pytest-xdist) lance `python scripts/verifier.py` sur chaque `push` et `pull_request` : référence automatique et suite COMPLÈTE (tests `reseau` et `lent` inclus). Le hook local, lui, ne lance que les tests de la version et le noyau (`--hook`), pour rester court sur un poste Windows (le coût vient du démarrage de Python pour chaque test de thème).
 
-Un second workflow, `.github/workflows/scenarios.yml` (job `scenarios-caches`), exécute les scénarios cachés : voir « Scénarios cachés ». Un troisième, `.github/workflows/garde-chemins.yml` (job `garde-chemins`, `pull_request_target`), filtre les chemins des PR : voir « Usine (issue → PR) ».
+Un second workflow, `.github/workflows/scenarios.yml` (job `scenarios-caches`), exécute les scénarios cachés : voir « Scénarios cachés ». Un workflow `.github/workflows/windows.yml` (job `windows`, `windows-latest`, Python 3.11, sur `push` vers `master`) lance la suite avec `-m "not reseau and not navigateur and not pdf"` (pytest et pytest-xdist seulement). Il est informatif et non requis : rouge, il ne bloque pas `master`.
+
+Un troisième, `.github/workflows/garde-chemins.yml` (job `garde-chemins`, `pull_request_target`), filtre les chemins des PR : voir « Usine (issue → PR) ».
 
 Un quatrième, `.github/workflows/reseau-externe.yml` (job `reseau-externe`, sur `push` vers `master`, chaque lundi et à la demande), lance `python -m pytest -m reseau_externe` avec `RESEAU_EXTERNE=1` : les tests de `lire_page.py` sur la vraie page officielle de Snap. Il est non requis : un échec signale qu'une page a changé, il ne bloque aucune fusion. Sans `RESEAU_EXTERNE=1`, ces tests sont ignorés (`tests/conftest.py`), donc `verifier` n'en dépend pas.
 
