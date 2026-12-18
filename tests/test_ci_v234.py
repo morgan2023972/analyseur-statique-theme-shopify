@@ -180,8 +180,12 @@ def test_IA3_pypdf_nulle_part_ailleurs():
 
 
 def test_IA3_marqueur_pdf_declare():
+    # Sortie du sous-processus en UTF-8 (comme run_cli de conftest.py) : sous Windows, il écrirait sinon en cp1252.
+    env = {**os.environ, "PYTHONUTF8": "1", "PYTHONIOENCODING": "utf-8"}
     r = subprocess.run([sys.executable, "-m", "pytest", "--markers"], cwd=str(ROOT), capture_output=True,
-                       encoding="utf-8", timeout=120)
+                       encoding="utf-8", env=env, timeout=120)
+    assert r.returncode == 0, f"pytest --markers : code {r.returncode}\nstderr : {r.stderr}"
+    assert r.stdout, f"pytest --markers : sortie absente\nstderr : {r.stderr}"
     assert re.search(r"^@pytest\.mark\.pdf:", r.stdout, re.M), r.stdout
 
 

@@ -142,8 +142,12 @@ def test_EB1_pyproject_dependance_optionnelle():
 
 
 def test_EB1_marqueur_navigateur_declare():
+    # Sortie du sous-processus en UTF-8 (comme run_cli de conftest.py) : sous Windows, il écrirait sinon en cp1252.
+    env = {**os.environ, "PYTHONUTF8": "1", "PYTHONIOENCODING": "utf-8"}
     r = subprocess.run([sys.executable, "-m", "pytest", "--markers"], cwd=str(ROOT), capture_output=True,
-                       encoding="utf-8", timeout=120)
+                       encoding="utf-8", env=env, timeout=120)
+    assert r.returncode == 0, f"pytest --markers : code {r.returncode}\nstderr : {r.stderr}"
+    assert r.stdout, f"pytest --markers : sortie absente\nstderr : {r.stderr}"
     assert re.search(r"^@pytest\.mark\.navigateur:", r.stdout, re.M), r.stdout
 
 
