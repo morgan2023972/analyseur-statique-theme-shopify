@@ -197,6 +197,7 @@ Sans installation : `PYTHONPATH=src python -m shopify_consent.web` (PowerShell :
 ## Limites connues
 
 - **Hook allégé (V2.11).** Le hook ne garantit plus que toute la suite est verte : il ne lance que les tests de la version et le noyau. Un `feat:` peut casser un test hors sélection, que seule la CI voit après le push (l'administrateur pousse sur `master` sans passer par la protection de branche). Le correctif se fait par un nouveau commit. Le job Windows est informatif : un test rouge sous Windows seulement laisse `master` fusionnable.
+- **Deux tests rouges sur le job Windows (V2.11).** Le job `windows` (`windows-latest`, non requis : il informe, il ne bloque aucune fusion) échoue sur `tests/test_ci_v23.py::test_EB1_marqueur_navigateur_declare` et `tests/test_ci_v234.py::test_IA3_marqueur_pdf_declare` (`TypeError: expected string or bytes-like object, got 'NoneType'`). Ils lancent `pytest --markers` avec `subprocess.run(..., capture_output=True, encoding="utf-8")` et `r.stdout` vaut `None`. Cause probable, non vérifiée : sous Windows sans `PYTHONUTF8`, la sortie est écrite en cp1252 (les marqueurs de `tests/conftest.py` ont des accents) et son décodage en UTF-8 échoue dans le thread de lecture de `subprocess`. Linux (job `verifier`) est vert ; le correctif des deux tests est laissé à une version suivante.
 
 - **L1 : `render` non suivi (faux positif connu).** Si `layout/theme.liquid` contient un bloc script qui appelle
   `analyticsProcessingAllowed()` puis `{% render 'tracker' %}`, et que `snippets/tracker.liquid` contient `fbq(`,
