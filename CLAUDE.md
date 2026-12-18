@@ -31,7 +31,7 @@ Analyseur statique de thème Shopify : signale les scripts tiers chargés sans c
 - Ne jamais lancer scripts/verifier.py complet en local : se fier au hook rapide, puis suivre la CI avec `gh run watch` jusqu'au vert.
 - Le hook ne lance que les tests de la version et le noyau. Après chaque push : `gh run watch` jusqu'au vert ; un push rouge se corrige par un nouveau commit, jamais par un contournement.
 - À partir de la V1.3, scripts/verifier.py et pyproject.toml sont protégés comme tests/ : ne les modifie qu'au commit de tests.
-- Un test qui compare une sortie fixe son encodage et ses fins de ligne.
+- Un test qui compare une sortie fixe son encodage et ses fins de ligne, y compris l'encodage de sortie d'un sous-processus Python (`PYTHONUTF8=1`).
 - La référence de verifier.py est toujours le dernier commit tests: de la version, jamais HEAD d'un commit d'implémentation.
 - Installe le hook avec `python scripts/installer_hook.py` avant de travailler.
 - Ne jamais contourner le hook (--no-verify interdit).
