@@ -168,7 +168,7 @@ def test_O3_installe_le_hook(tmp_path):
     assert b"\r" not in data  # LF seuls : un \r casse sh
     texte = data.decode("utf-8")
     assert texte.splitlines()[1] == "# installe par scripts/installer_hook.py"
-    assert "scripts/verifier.py" in texte and "--sans-reseau" in texte
+    assert "scripts/verifier.py" in texte and "--hook" in texte
     assert Path(sys.executable).as_posix() in texte  # interpréteur absolu, pas le PATH
 
 

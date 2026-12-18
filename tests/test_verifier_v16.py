@@ -183,7 +183,19 @@ def test_sans_reseau_et_rapide_se_combinent(tmp_path):
     assert "2 deselected" in out and "1 passed" in out
 
 
-def test_le_hook_lance_sans_reseau_et_rapide(tmp_path):
+def test_le_hook_lance_le_mode_hook(tmp_path):
+    """HA7 (remplace test_le_hook_lance_sans_reseau_et_rapide) : texte installé, puis commits réels."""
     repo = make_hook_repo(tmp_path)
     hook = (repo / ".git" / "hooks" / "commit-msg").read_text(encoding="utf-8")
-    assert "scripts/verifier.py --sans-reseau --rapide" in hook
+    assert "scripts/verifier.py --hook" in hook
+    assert "--sans-reseau" not in hook and "--rapide" not in hook
+    write(repo, "README.md", "# x modifié\n")
+    git_raw(repo, "add", "README.md")
+    p = git_raw(repo, "commit", "-m", "feat: accepte")
+    assert p.returncode == 0, sortie(p)  # test de la série vert : commit accepté
+    write(repo, "src/x.py", "X = 3\n")  # le test de la série lit « X = 1 » : rouge
+    git_raw(repo, "add", "src/x.py")
+    p = git_raw(repo, "commit", "-m", "feat: refuse")
+    assert p.returncode == 1, sortie(p)
+    assert "commit refusé par scripts/verifier.py" in sortie(p)
+    assert "failed" in (repo / "resultat-tests.txt").read_text(encoding="utf-8")

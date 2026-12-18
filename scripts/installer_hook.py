@@ -49,7 +49,7 @@ if ! git diff --quiet; then
   git diff --name-only >&2
   exit 1
 fi
-"$PY" scripts/verifier.py --sans-reseau --rapide
+"$PY" scripts/verifier.py --hook
 code=$?
 if [ "$code" -ne 0 ]; then
   echo "commit refusé par scripts/verifier.py (code $code)." >&2

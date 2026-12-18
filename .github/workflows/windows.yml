@@ -1,0 +1,25 @@
+name: windows
+
+on:
+  push:
+    branches: [master]
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.11"
+      - name: Installer pytest et pytest-xdist
+        run: pip install pytest pytest-xdist
+      - name: Tests (informatif, non requis)
+        run: python -m pytest -v -n auto -m "not reseau and not navigateur and not pdf"
