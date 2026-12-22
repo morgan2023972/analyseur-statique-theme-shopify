@@ -163,13 +163,70 @@ def _liste_de(d, cle, typ, nom):
     return v
 
 
-def _valider_rapport(r):
+TYPES_CONNUS = ("statique", "dynamique")
+
+
+def _nom_source(s, i):
+    t = s.get("type")
+    return t if isinstance(t, str) and t else f"n°{i + 1}"
+
+
+def _source_invalide(cle, s, i):
+    return ValueError(f"format inattendu : « {cle} » absent ou invalide dans rapport.json (source {_nom_source(s, i)})")
+
+
+def _nom_simple(nom):
+    """Nom de fichier du dossier du rapport : ni séparateur, ni « .. », ni « : » (lecteur ou flux), ni chemin absolu."""
+    return (isinstance(nom, str) and nom not in ("", ".") and ".." not in nom
+            and not any(c in nom for c in '/\\:\x00'))
+
+
+def _valider_racine(r):
     if not isinstance(r, dict) or r.get("format") != "rapport-v1":
         raise ValueError("format inattendu : rapport.json n'est pas un rapport-v1")
     for cle in ("client", "boutique", "date"):
         if not isinstance(r.get(cle), str):
             raise ValueError(f"format inattendu : « {cle} » absent ou invalide dans rapport.json")
-    _liste_de(r, "sources", dict, "rapport.json")
+    s = r.get("sources")
+    if not isinstance(s, list) or not s or not all(isinstance(x, dict) for x in s):
+        raise ValueError("format inattendu : « sources » absent, vide ou invalide dans rapport.json")
+
+
+def _valider_source(s, i):
+    """Champs communs à tous les types de source."""
+    if not isinstance(s.get("type"), str) or not s["type"]:
+        raise _source_invalide("type", s, i)
+    if not isinstance(s.get("version_outil"), str):
+        raise _source_invalide("version_outil", s, i)
+    if type(s.get("code_sortie")) is not int or s["code_sortie"] not in (0, 1, 2):
+        raise _source_invalide("code_sortie", s, i)
+    if not _nom_simple(s.get("fichier")):
+        raise _source_invalide("fichier", s, i)
+
+
+def _valider_source_type(s, i):
+    """Champs propres au type ; un type inconnu n'a rien de plus à valider."""
+    champs = {"statique": ("theme",), "dynamique": ("url", "pays")}.get(s["type"], ())
+    for cle in champs:
+        if not isinstance(s.get(cle), str):
+            raise _source_invalide(cle, s, i)
+
+
+def _valider_rapport(r):
+    """Tout se contrôle ici, avant d'ouvrir le moindre fichier de source."""
+    _valider_racine(r)
+    vus = set()
+    for i, s in enumerate(r["sources"]):
+        _valider_source(s, i)
+        _valider_source_type(s, i)
+        if s["type"] in vus:
+            raise ValueError(f"format inattendu : deux sources de type « {s['type']} » dans rapport.json")
+        vus.add(s["type"])
+
+
+def code_global(sources):
+    """Le pire des codes : 2 prime sur 1, qui prime sur 0."""
+    return max(s["code_sortie"] for s in sources)
 
 
 def _valider_analyse(a):
@@ -189,11 +246,43 @@ def _valider_analyse(a):
 
 
 class Entree:
-    """Un rapport du dossier de données : (rapport, analyse) si lisible, sinon `raison`."""
+    """Un rapport du dossier de données : rapport lu et validé si lisible, sinon `raison`.
+    `analyse` : contenu de analyse.json (source statique) ou None ; `scan` : contenu du fichier de la source
+    dynamique ou None. Les sources se retrouvent par leur type, jamais par leur position."""
 
-    def __init__(self, client_dir, nom, rapport=None, analyse=None, raison=None):
+    def __init__(self, client_dir, nom, rapport=None, analyse=None, raison=None, scan=None):
         self.client_dir, self.nom = client_dir, nom
-        self.rapport, self.analyse, self.raison = rapport, analyse, raison
+        self.rapport, self.analyse, self.raison, self.scan = rapport, analyse, raison, scan
+
+    def source(self, type_):
+        return next((s for s in (self.rapport or {}).get("sources", ()) if s["type"] == type_), None)
+
+    @property
+    def statique(self):
+        return self.source("statique")
+
+    @property
+    def dynamique(self):
+        return self.source("dynamique")
+
+    @property
+    def inconnues(self):
+        return sorted(s["type"] for s in (self.rapport or {}).get("sources", ()) if s["type"] not in TYPES_CONNUS)
+
+    @property
+    def code(self):
+        return code_global(self.rapport["sources"])
+
+
+def _lire_fichier_source(dossier, s):
+    """Contenu JSON du fichier d'une source, lu dans le dossier du rapport seulement."""
+    chemin = dossier / s["fichier"]
+    try:
+        if chemin.resolve().parent != dossier.resolve():
+            raise ValueError(f"format inattendu : « fichier » hors du dossier du rapport (source {s['type']})")
+    except OSError:
+        raise ValueError(f"{s['fichier']} illisible") from None
+    return _lire_json(chemin, s["fichier"])
 
 
 def lire_rapport(dossier):
@@ -201,11 +290,18 @@ def lire_rapport(dossier):
     try:
         rapport = _lire_json(dossier / "rapport.json", "rapport.json")
         _valider_rapport(rapport)
-        analyse = _lire_json(dossier / "analyse.json", "analyse.json")
-        _valider_analyse(analyse)
+        analyse = scan = None
+        for s in rapport["sources"]:
+            if s["type"] == "statique":
+                analyse = _lire_fichier_source(dossier, s)
+                _valider_analyse(analyse)
+            elif s["type"] == "dynamique":
+                scan = _lire_fichier_source(dossier, s)
+                if not isinstance(scan, dict):
+                    raise ValueError(f"format inattendu : {s['fichier']} n'est pas un objet")
     except ValueError as e:
         return Entree(dossier.parent.name, dossier.name, raison=str(e))
-    return Entree(dossier.parent.name, dossier.name, rapport, analyse)
+    return Entree(dossier.parent.name, dossier.name, rapport, analyse, scan=scan)
 
 
 def lister(donnees):

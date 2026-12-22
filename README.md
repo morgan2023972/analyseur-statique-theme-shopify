@@ -159,6 +159,10 @@ Chaque fichier est jugé isolément : les `render` ne sont pas suivis.
 
 Le code 2 prime sur le code 1 ; les trouvailles restent affichées.
 
+## Contrat rapport.json
+
+Le fichier `rapport.json` (`format` `rapport-v1`) est partagé avec le futur scanner de boutique (V3, autre dépôt) : il ajoutera une source `dynamique` et un fichier `scan.json` dans le même dossier de rapport. Les règles (champs de la racine et de chaque source, un seul exemplaire par type, ordre sans sens, code global = le pire des codes) sont dans `tests/fixtures/contrat-rapport-v1/CONTRAT.md`, avec trois dossiers de référence (`statique/`, `dynamique/`, `fusionne/`) figés par empreinte SHA-256. L'analyseur écrit toujours une seule source `statique` ; à la lecture, un rapport qui ne respecte pas le contrat est listé « illisible » avec le nom de la clé ou du fichier en cause. La liste affiche le code global et une colonne « Sources » ; la page d'un rapport avec source dynamique montre un bloc « Visite de la boutique » (URL, pays déclaré, code).
+
 ## Interface web
 
 Interface locale (ton PC uniquement) pour lancer une analyse sur un dossier de thème ou un zip, stocker les rapports et les relire.
@@ -196,6 +200,7 @@ Sans installation : `PYTHONPATH=src python -m shopify_consent.web` (PowerShell :
 
 ## Limites connues
 
+- **Source dynamique (V2.12).** Dans un rapport, la source dynamique (scanner) est reconnue mais pas détaillée avant la V4 : la page affiche l'URL, le pays déclaré et le code, sans tableau, sans annotation ni export (409 « rien à annoter avant la V4 »). Le contenu de `scan.json` n'est pas figé : l'analyseur vérifie seulement que c'est un objet JSON.
 - **Hook allégé (V2.11).** Le hook ne garantit plus que toute la suite est verte : il ne lance que les tests de la version et le noyau. Un `feat:` peut casser un test hors sélection, que seule la CI voit après le push (l'administrateur pousse sur `master` sans passer par la protection de branche). Le correctif se fait par un nouveau commit. Le job Windows est informatif : un test rouge sous Windows seulement laisse `master` fusionnable.
 - **Job Windows (V2.11.1).** Le job `windows` est vert depuis la V2.11.1 et n'est pas un check requis : il informe, il ne bloque aucune fusion.
 

@@ -89,20 +89,43 @@ def accueil(entrees, jeton):
         lignes = sorted(groupes[client], key=lambda en: ((en.rapport or {}).get("date", ""), en.nom), reverse=True)
         parties.append(f'<h2 class="client">{e(client)}</h2>')
         parties.append('<table class="rapports">\n<thead><tr><th>Boutique</th><th>Date</th><th>Code de sortie</th>'
-                       '<th>Trouvailles (code 1)</th></tr></thead>\n<tbody>')
+                       '<th>Trouvailles (code 1)</th><th>Sources</th></tr></thead>\n<tbody>')
         for en in lignes:
             lien = url_rapport(en.client_dir, en.nom, jeton)
             if en.rapport is None:
                 parties.append(f'<tr class="rapport"><td class="boutique"><a href="{e(lien)}">{e(en.nom)}</a></td>'
                                f'<td class="illisible">illisible : {e(en.raison)}</td></tr>')
                 continue
-            compte = sum(cli.compte_json(t) for t in en.analyse["trouvailles"])
+            compte = sum(cli.compte_json(t) for t in en.analyse["trouvailles"]) if en.analyse is not None else "—"
             parties.append(
                 f'<tr class="rapport"><td class="boutique"><a href="{e(lien)}">{e(en.rapport["boutique"])}</a></td>'
-                f'<td class="date">{e(_date(en.rapport))}</td><td class="code">{en.analyse["code_sortie"]}</td>'
-                f'<td class="compte">{compte}</td></tr>')
+                f'<td class="date">{e(_date(en.rapport))}</td><td class="code">{en.code}</td>'
+                f'<td class="compte">{compte}</td><td class="sources">{e(_sources(en))}</td></tr>')
         parties.append("</tbody>\n</table>")
     return squelette("Rapports", "\n".join(parties), jeton)
+
+
+def _sources(en):
+    """« thème, boutique » : les sources présentes, puis les types non pris en charge (triés)."""
+    noms = (["thème"] if en.statique else []) + (["boutique"] if en.dynamique else []) + en.inconnues
+    return ", ".join(noms)
+
+
+def _visite(en):
+    """Bloc « Visite de la boutique » (source dynamique) puis une ligne par source de type non pris en charge."""
+    parties = []
+    d = en.dynamique
+    if d is not None:
+        pays = d["pays"] or "non déclaré"
+        parties.append(
+            '<section class="visite-boutique">\n<h2>Visite de la boutique</h2>\n'
+            f'<p class="visite-url">URL : {e(d["url"])}</p>\n<p class="visite-pays">Pays déclaré : {e(pays)}</p>\n'
+            f'<p class="visite-version">Version de l\'outil : {e(d["version_outil"])}</p>\n'
+            f'<p class="visite-code">Code de la source : {d["code_sortie"]}</p>\n'
+            f'<p class="code-global">Code global du rapport : {en.code}</p>\n'
+            '<p class="aide">Affichage détaillé prévu en V4.</p>\n</section>')
+    parties.extend(f'<p class="source-inconnue">source non prise en charge : {e(t)}</p>' for t in en.inconnues)
+    return parties
 
 
 def _liste(classe, titre, items):
@@ -118,7 +141,13 @@ def rapport(en, jeton, ann=None, raison_ann=None, exports=(), etat_fiches=None, 
                  f'<p class="illisible">illisible : {e(en.raison)}</p>')
         return squelette("Rapport illisible", corps, jeton)
     r, a = en.rapport, en.analyse
-    source = r["sources"][0].get("theme", "") if r["sources"] else ""
+    if a is None:  # rapport sans source statique (V2.12) : en-tête et visite, rien à annoter avant la V4
+        parties = ["<h1>Rapport</h1>",
+                   f"<dl>\n<dt>Client</dt><dd>{e(r['client'])}</dd>\n<dt>Boutique</dt><dd>{e(r['boutique'])}</dd>\n"
+                   f"<dt>Date</dt><dd>{e(_date(r))}</dd>\n<dt>Code de sortie</dt><dd>{en.code}</dd>\n</dl>"]
+        parties.extend(_visite(en))
+        return squelette("Rapport", "\n".join(parties), jeton)
+    source = en.statique["theme"]
     parties = [
         "<h1>Rapport</h1>",
         f"<dl>\n<dt>Client</dt><dd>{e(r['client'])}</dd>\n<dt>Boutique</dt><dd>{e(r['boutique'])}</dd>\n"
@@ -142,6 +171,7 @@ def rapport(en, jeton, ann=None, raison_ann=None, exports=(), etat_fiches=None, 
     parties.append(_liste("non-analyses", "Non analysés",
                           [f"{u['fichier']} : {u['raison']}" for u in a["non_analyses"]]))
     parties.append(f'<p class="resume">{e(cli.ligne_resume(a))}</p>')
+    parties.extend(_visite(en))
     if ann is not None:
         parties.append(_annotations(en, a, jeton, ann, raison_ann, exports, etat_fiches, aujourdhui))
     return squelette("Rapport", "\n".join(p for p in parties if p), jeton)

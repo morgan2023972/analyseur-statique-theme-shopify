@@ -14,6 +14,7 @@ from .archive import Refus
 
 LIMITE_REQUETE = 50 * 1024 * 1024  # plafond du corps d'une requête d'analyse (le zip compressé)
 LIMITE_FORMULAIRE = 1024 * 1024  # plafond du corps d'un formulaire d'annotation
+RIEN_A_ANNOTER = "rien à annoter avant la V4 : ce rapport n'a pas de source statique (thème)"
 ACTIONS = ("annoter", "ajouter", "supprimer", "exporter")
 
 
@@ -91,7 +92,7 @@ class Gestionnaire(BaseHTTPRequestHandler):
     def _page_rapport(self, dossier):
         """Vue technique : le rapport V2.7 enrichi des annotations (si le rapport est lisible)."""
         entree = stockage.lire_rapport(dossier)
-        if entree.rapport is None:
+        if entree.rapport is None or entree.analyse is None:  # illisible, ou sans source statique : rien à annoter
             return pages.rapport(entree, self.server.jeton)
         ann, raison = annotations.lire(dossier)
         etat = fiches.lire_dossier(self.server.dossier_fiches)  # relues à chaque affichage
@@ -141,6 +142,8 @@ class Gestionnaire(BaseHTTPRequestHandler):
         entree = stockage.lire_rapport(dossier)
         if entree.rapport is None:
             return self._envoyer(200, pages.rapport(entree, self.server.jeton))
+        if entree.analyse is None:
+            return self._erreur(409, "Rien à annoter", RIEN_A_ANNOTER)
         ann, raison = annotations.lire(dossier)
         self._envoyer(200, client.document_client(entree, ann, avertissement=raison))
 
@@ -201,6 +204,8 @@ class Gestionnaire(BaseHTTPRequestHandler):
         entree = stockage.lire_rapport(dossier)
         if entree.rapport is None:
             return self._erreur(409, "Rapport illisible", f"illisible : {entree.raison}")
+        if entree.analyse is None:
+            return self._erreur(409, "Rien à annoter", RIEN_A_ANNOTER)
         try:
             champs = {k: v[0] for k, v in parse_qs(corps.decode("utf-8"), keep_blank_values=True).items()}
         except UnicodeDecodeError:
