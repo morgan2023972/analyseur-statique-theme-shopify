@@ -1,0 +1,15 @@
+{
+  "trouvailles": [
+    {
+      "fichier": "layout/theme.liquid",
+      "ligne": 4,
+      "url_ou_signature": "fbq(",
+      "traceur": "Meta Pixel",
+      "statut": "non_conditionne"
+    }
+  ],
+  "non_analyses": [],
+  "apps_actives": [],
+  "apps_blocs": [],
+  "code_sortie": 1
+}
