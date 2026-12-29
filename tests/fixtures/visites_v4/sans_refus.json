@@ -1,0 +1,200 @@
+{
+  "url": "https://exemple.fr/",
+  "pays": "FR",
+  "date": "2026-12-29T19:51:28",
+  "acces": "public",
+  "plateforme": "shopify",
+  "region_mesuree": "",
+  "pages_visitees": [
+    {
+      "role": "accueil",
+      "adresse": "https://exemple.fr/",
+      "statut": "fait"
+    },
+    {
+      "role": "collection",
+      "adresse": "https://exemple.fr/collections/all",
+      "statut": "sans_objet"
+    },
+    {
+      "role": "produit",
+      "adresse": "https://exemple.fr/products/tasse",
+      "statut": "fait"
+    },
+    {
+      "role": "panier",
+      "adresse": "https://exemple.fr/cart",
+      "statut": "echec",
+      "raison": "accès refusé par la boutique"
+    }
+  ],
+  "bandeau": {
+    "statut": "fait",
+    "detecte": true,
+    "type": "pandectes",
+    "refus_premier_niveau": false,
+    "demande_par_shopify": true,
+    "page": "accueil"
+  },
+  "constats": [
+    {
+      "code": "aucune_collection",
+      "texte": "aucune collection trouvée"
+    },
+    {
+      "code": "page_non_visitee",
+      "texte": "panier non visité : accès refusé par la boutique"
+    },
+    {
+      "code": "refus_absent_premier_niveau",
+      "texte": "refus absent du premier niveau (à vérifier)"
+    }
+  ],
+  "phases": {
+    "avant_consentement": {
+      "statut": "fait",
+      "trouvailles": [
+        {
+          "type": "cookie",
+          "nom": "_fbp",
+          "domaine": ".exemple.fr",
+          "traceur": "Meta Pixel",
+          "categorie": "tiers",
+          "pages": [
+            "accueil"
+          ]
+        },
+        {
+          "type": "requete",
+          "hote": "bat.bing.com",
+          "url": "https://bat.bing.com/bat.js",
+          "traceur": "Microsoft Ads",
+          "categorie": "tiers",
+          "pages": [
+            "accueil"
+          ]
+        },
+        {
+          "type": "requete",
+          "hote": "cdn.cookielaw.org",
+          "url": "https://cdn.cookielaw.org/otSDKStub.js",
+          "traceur": "OneTrust",
+          "categorie": "cmp",
+          "pages": [
+            "accueil"
+          ]
+        },
+        {
+          "type": "requete",
+          "hote": "cdn.tiers-inconnu.example",
+          "url": "https://cdn.tiers-inconnu.example/track.js",
+          "traceur": "tiers non identifié",
+          "categorie": "tiers",
+          "pages": [
+            "accueil",
+            "produit"
+          ]
+        },
+        {
+          "type": "requete",
+          "hote": "code.jquery.com",
+          "url": "https://code.jquery.com/jquery.js",
+          "traceur": "jQuery",
+          "categorie": "bibliotheque_cdn",
+          "pages": [
+            "accueil"
+          ]
+        },
+        {
+          "type": "requete",
+          "hote": "connect.facebook.net",
+          "url": "https://connect.facebook.net/en_US/fbevents.js",
+          "traceur": "Meta Pixel",
+          "categorie": "tiers",
+          "pages": [
+            "accueil",
+            "produit"
+          ]
+        },
+        {
+          "type": "requete",
+          "hote": "www.googletagmanager.com",
+          "url": "https://www.googletagmanager.com/gtag/js",
+          "traceur": "Google Tag Manager",
+          "categorie": "tiers",
+          "pages": [
+            "accueil"
+          ]
+        }
+      ],
+      "hotes_contactes": [
+        "bat.bing.com",
+        "cdn.cookielaw.org",
+        "cdn.tiers-inconnu.example",
+        "code.jquery.com",
+        "connect.facebook.net",
+        "www.googletagmanager.com"
+      ],
+      "cookies_shopify": [
+        {
+          "nom": "_shopify_essential",
+          "domaine": ".exemple.fr"
+        },
+        {
+          "nom": "localization",
+          "domaine": ".exemple.fr"
+        }
+      ],
+      "cookies_autres": [
+        {
+          "nom": "perso",
+          "domaine": ".exemple.fr"
+        }
+      ]
+    },
+    "apres_refus": {
+      "statut": "impossible",
+      "raison": "refus absent du premier niveau",
+      "trouvailles": [],
+      "hotes_contactes": []
+    }
+  },
+  "pixels": {
+    "statut": "sans_objet",
+    "raison": "prévu en V3.2",
+    "liste": []
+  },
+  "resume": {
+    "avant_consentement": {
+      "traceurs_reconnus": 3,
+      "tiers_a_identifier": 1
+    },
+    "apres_refus": null,
+    "par_page": {
+      "accueil": {
+        "avant_consentement": {
+          "traceurs_reconnus": 3,
+          "tiers_a_identifier": 1
+        },
+        "apres_refus": null
+      },
+      "collection": {
+        "avant_consentement": null,
+        "apres_refus": null
+      },
+      "produit": {
+        "avant_consentement": {
+          "traceurs_reconnus": 1,
+          "tiers_a_identifier": 1
+        },
+        "apres_refus": null
+      },
+      "panier": {
+        "avant_consentement": null,
+        "apres_refus": null
+      }
+    }
+  },
+  "erreurs": [],
+  "code_sortie": 1
+}

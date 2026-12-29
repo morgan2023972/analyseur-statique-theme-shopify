@@ -336,7 +336,7 @@ def test_MD1_theme_inchange_puis_bloc_visite(s):
     bloc = section(fusionne)
     for attendu in ("Visite de la boutique", "URL : https://exemple.fr/", "Pays déclaré : FR",
                     "Version de l'outil : 0.1.0", "Code de la source : 1", "Code global du rapport : 1",
-                    "Affichage détaillé prévu en V4"):
+                    "visite illisible : « pages_visitees »"):  # scan de référence : forme d'avant les 4 pages (V4a)
         assert attendu in bloc, attendu
     assert fusionne.index('class="resume"') < fusionne.index("visite-boutique") < fusionne.index("Outils et version client")
 
@@ -366,7 +366,7 @@ def test_MD3_dynamique_seul(s):
     assert "Rapport" in texte and "exemple.fr" in texte and "Client Exemple" in texte and "2026-12-22" in texte
     assert "Code de sortie" in texte
     bloc = section(pg)
-    assert "Visite de la boutique" in bloc and "https://exemple.fr/" in bloc and "Affichage détaillé prévu en V4" in bloc
+    assert "Visite de la boutique" in bloc and "https://exemple.fr/" in bloc and "visite illisible : « pages_visitees »" in bloc
     for absent in ('class="trouvailles"', "<form", "Exports", "Thème analysé", "Aucune trouvaille", "Outils et version client"):
         assert absent not in pg, absent
     for action in ("annoter", "ajouter", "supprimer", "exporter"):
@@ -441,4 +441,4 @@ def test_MF1_readme():
     assert re.search(r"^#+ Contrat rapport\.json", readme, re.M)
     assert "tests/fixtures/contrat-rapport-v1/CONTRAT.md" in readme
     limites = readme.split("## Limites connues", 1)[1].split("\n## ", 1)[0]
-    assert "la source dynamique (scanner) est reconnue mais pas détaillée avant la V4" in limites
+    assert "la source dynamique (scanner) est affichée en détail, mais ni annotée ni exportée avant la V4b" in limites

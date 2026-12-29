@@ -1,0 +1,48 @@
+{
+  "url": "https://exemple.fr/",
+  "pays": "FR",
+  "date": "2026-12-29T19:51:28",
+  "acces": null,
+  "plateforme": "",
+  "region_mesuree": "",
+  "pages_visitees": [],
+  "bandeau": {
+    "statut": "impossible",
+    "raison": "boutique protégée",
+    "detecte": null,
+    "type": null,
+    "refus_premier_niveau": null,
+    "demande_par_shopify": null,
+    "page": null
+  },
+  "constats": [],
+  "phases": {
+    "avant_consentement": {
+      "statut": "echec",
+      "trouvailles": [],
+      "hotes_contactes": [],
+      "cookies_shopify": [],
+      "cookies_autres": []
+    },
+    "apres_refus": {
+      "statut": "impossible",
+      "raison": "boutique protégée",
+      "trouvailles": [],
+      "hotes_contactes": []
+    }
+  },
+  "pixels": {
+    "statut": "sans_objet",
+    "raison": "prévu en V3.2",
+    "liste": []
+  },
+  "resume": {
+    "avant_consentement": null,
+    "apres_refus": null,
+    "par_page": {}
+  },
+  "erreurs": [
+    "boutique protégée"
+  ],
+  "code_sortie": 2
+}
