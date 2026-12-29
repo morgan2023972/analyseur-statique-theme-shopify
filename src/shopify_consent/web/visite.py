@@ -215,7 +215,7 @@ RAISONS = {
 }
 _DEBUTS = (("région mesurée", "region_hors_pays"), ("boutique protégée", "protegee"), ("mot de passe", "protegee"),
            ("accès refusé", "anti_robot"), ("délai dépassé", "delai"), ("boutique injoignable", "injoignable"))
-_PANNES_DU_POSTE = ("Playwright absent", "Chromium absent", "navigateur indisponible")
+_PANNE_DU_POSTE = re.compile(r"\w+ absent \(|navigateur indisponible")  # « Chromium absent (commande d'installation) »
 
 
 def raison(message):
@@ -224,7 +224,7 @@ def raison(message):
 
 def panne_du_poste(message):
     """Le scanner n'a pas pu démarrer ici : la boutique n'y est pour rien, rien n'est gardé dans le rapport."""
-    return message.startswith(_PANNES_DU_POSTE)
+    return _PANNE_DU_POSTE.match(message) is not None
 
 
 def echec(scan):
