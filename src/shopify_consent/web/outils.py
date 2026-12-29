@@ -1,4 +1,6 @@
-"""Regroupement des lignes de analyse.json en outils, situation, valeurs par défaut et ordre d'affichage."""
+"""Regroupement des lignes de analyse.json et de la visite en outils, situation, valeurs par défaut et ordre d'affichage.
+
+La visite arrive ici sous la forme d'une `visite.Vue` : ses lignes portent déjà les clés de `cle_de`."""
 import re
 from dataclasses import dataclass, field
 
@@ -17,6 +19,7 @@ RANG_PRIORITE = {"haute": 0, "moyenne": 1, "basse": 2}
 SECTION_DU_VERDICT = {"a_corriger": "a-corriger", "a_confirmer": "a-confirmer", "conforme": "deja-en-regle",
                       "exempte": "deja-en-regle", "faux_positif": "faux"}
 VERDICT_DE_LA_SITUATION = {"avant": "a_corriger", "confirmer": "a_confirmer", "attend": "conforme", "clic": "conforme"}
+CLE_BANDEAU = "constat:bandeau"  # la ligne du constat fait sur le bandeau pendant la visite
 CATEGORIES_HAUTES = ("publicite", "audience", "sessions", "emailing")
 
 
@@ -51,6 +54,8 @@ class Outil:
     annexe: bool = False
     situation: str | None = None  # avant, confirmer, attend, clic (None en annexe)
     manuelle: dict | None = None
+    visite: object = None  # visite.Ligne : l'outil a été vu pendant la visite
+    constat: str | None = None  # clé de catalogue.CONSTATS_BANDEAU
 
 
 @dataclass
@@ -71,10 +76,11 @@ class Etat:
     que_faire_perso: bool
 
 
-def grouper(analyse):
-    """Les outils d'un rapport, dans l'ordre de première apparition."""
+def grouper(analyse, vue=None):
+    """Les outils d'un rapport (thème, visite, ou les deux : un même outil n'a qu'une ligne), dans l'ordre de première
+    apparition. Ce que la visite a vu se déclencher prime sur ce que le code du thème laisse attendre."""
     outils = {}
-    for t in analyse["trouvailles"]:
+    for t in analyse["trouvailles"] if analyse else ():
         o = outils.setdefault(cle_de(t), Outil(cle_de(t), t["traceur"], cle_de(t).partition("|")[2]))
         o.lignes.append(t)
     for o in outils.values():
@@ -89,7 +95,24 @@ def grouper(analyse):
             o.situation = "clic"  # le lecteur ne se charge qu'au clic du visiteur
         else:
             o.situation = "attend"
+    if vue is not None:
+        _joindre_visite(outils, vue)
     return list(outils.values())
+
+
+def _joindre_visite(outils, vue):
+    for l in vue.traceurs + vue.inconnus + vue.autres:
+        traceur, _, site = l.cle.partition("|")
+        o = outils.setdefault(l.cle, Outil(l.cle, traceur, site))
+        o.visite = l
+        o.annexe = categorie_de(o) in ("technique", "bandeau")
+        if not o.annexe and not l.ambigue and (l.pages or l.revient):
+            o.situation = "avant"
+    # Une balise Google commune à GTM et GA4 : l'un des deux au moins s'est déclenché, sans que l'on sache lequel.
+    partagees = [o for o in outils.values() if o.visite and o.visite.ambigue]
+    if partagees and not any(o.situation == "avant" for o in outils.values() if o.traceur in ("GA4", "GTM")):
+        for o in partagees:
+            o.situation = "confirmer"
 
 
 def outils_manuels(ann):
@@ -99,22 +122,30 @@ def outils_manuels(ann):
 def categorie_de(o):
     if o.manuelle:
         return o.manuelle["categorie"]
-    return catalogue.TRACEURS.get(o.traceur, catalogue.TRACEURS[INCONNU]).categorie
+    if o.constat:
+        return "bandeau"
+    return (catalogue.entree(o.traceur) or catalogue.TRACEURS[INCONNU]).categorie
 
 
 def nom_defaut(o):
     if o.manuelle:
         return o.manuelle["nom"]
-    entree = catalogue.TRACEURS.get(o.traceur)
+    if o.constat:
+        return catalogue.CONSTATS_BANDEAU[o.constat].nom
+    entree = catalogue.entree(o.traceur)
     if entree and entree.nom:
         return entree.nom
+    if o.visite and not o.lignes and o.visite.nom:  # une bibliothèque que seule la visite sait nommer
+        return o.visite.nom
     return o.site or "Service extérieur"
 
 
 def description_defaut(o):
     if o.manuelle:
         return ""
-    return catalogue.TRACEURS.get(o.traceur, catalogue.TRACEURS[INCONNU]).description
+    if o.constat:
+        return catalogue.CONSTATS_BANDEAU[o.constat].description
+    return (catalogue.entree(o.traceur) or catalogue.TRACEURS[INCONNU]).description
 
 
 def verdict_defaut(o):
@@ -133,6 +164,9 @@ def priorite_defaut(o):
 
 
 def defauts(o):
+    if o.constat:
+        c = catalogue.CONSTATS_BANDEAU[o.constat]
+        return {"verdict": c.verdict, "priorite": c.priorite, "nom": c.nom, "pourquoi": c.pourquoi, "que_faire": c.que_faire}
     cat = catalogue.CATEGORIES[categorie_de(o)]
     return {"verdict": verdict_defaut(o), "priorite": priorite_defaut(o), "nom": nom_defaut(o),
             "pourquoi": cat.pourquoi, "que_faire": cat.que_faire}
@@ -156,9 +190,26 @@ def etat(o, ann):
         pourquoi_perso=bool(a.get("pourquoi")), que_faire_perso=bool(a.get("que_faire")))
 
 
-def etats(analyse, ann):
-    """Tous les outils (lignes de l'analyse, puis outils manuels), dans l'ordre d'affichage : section, priorité,
-    nom (casse ignorée), clé."""
-    res = [etat(o, ann) for o in grouper(analyse) + outils_manuels(ann)]
+def concerne(e):
+    """L'outil est soumis à l'accord du visiteur : ni écarté, ni exempté, ni en annexe."""
+    return e.section in ("a-corriger", "a-confirmer") and not e.outil.constat
+
+
+def _constat_bandeau(vue, etats_):
+    """Un constat au plus : sans bandeau, le refus n'est pas testable ; un refus ignoré suppose qu'il a pu l'être."""
+    if "aucun_bandeau_pays" in vue.constats:
+        return "aucun_bandeau"
+    if any(concerne(e) and e.outil.visite and e.outil.visite.revient for e in etats_):
+        return "refus_ignore"
+    return "sans_refus" if "refus_absent_premier_niveau" in vue.constats else None
+
+
+def etats(analyse, ann, vue=None):
+    """Tous les outils (thème et visite, puis outils manuels) et le constat du bandeau, dans l'ordre d'affichage : section,
+    priorité, nom (casse ignorée), clé."""
+    res = [etat(o, ann) for o in grouper(analyse, vue) + outils_manuels(ann)]
+    constat = _constat_bandeau(vue, res) if vue is not None else None
+    if constat:
+        res.append(etat(Outil(CLE_BANDEAU, constat=constat), ann))
     res.sort(key=lambda e: (RANG_SECTION[e.section], RANG_PRIORITE[e.priorite], e.nom.casefold(), e.outil.cle))
     return res

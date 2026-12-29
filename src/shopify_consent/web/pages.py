@@ -242,11 +242,11 @@ def _etat_apres(l, scan):
 
 def _detail_visite(en):
     """Détail d'un scan.json : tout y est échappé, une forme inattendue donne « visite illisible » et la clé."""
-    try:
-        scan = visite.lire(en.scan)
-    except visite.FormeInattendue as erreur:
-        return f'<p class="illisible">visite illisible : {e(erreur)}</p>'
-    vue = visite.construire(scan, en.analyse)
+    vue, illisible = visite.du_rapport(en)
+    if vue is None:
+        reste = "\n<p>La version client ne parle que du thème.</p>" if en.analyse is not None else ""
+        return f'<p class="illisible">visite illisible : {e(illisible)}</p>{reste}'
+    scan = vue.scan
     avant, apres, bandeau = scan["phases"]["avant_consentement"], scan["phases"]["apres_refus"], scan["bandeau"]
     parties = [f'<p>Région mesurée : {e(scan["region_mesuree"] or "non mesurée")}</p>',
                f'<p>Date de la visite : {e(scan["date"].replace("T", " "))}</p>']
@@ -332,17 +332,19 @@ def _liste(classe, titre, items):
 
 
 def rapport(en, jeton, ann=None, raison_ann=None, exports=(), etat_fiches=None, aujourdhui=None,
-            echec=(None, None)):
+            echec=(None, None), vue=None):
     if en.rapport is None:
         corps = (f"<h1>Rapport illisible</h1>\n<p>{e(en.client_dir)} / {e(en.nom)}</p>\n"
                  f'<p class="illisible">illisible : {e(en.raison)}</p>')
         return squelette("Rapport illisible", corps, jeton)
     r, a = en.rapport, en.analyse
-    if a is None:  # rapport sans source statique : en-tête et visite, rien à annoter avant la V4b
+    if a is None:  # rapport sans source statique : en-tête, visite, et ses annotations si elle est lisible
         parties = ["<h1>Rapport</h1>",
                    f"<dl>\n<dt>Client</dt><dd>{e(r['client'])}</dd>\n<dt>Boutique</dt><dd>{e(r['boutique'])}</dd>\n"
                    f"<dt>Date</dt><dd>{e(_date(r))}</dd>\n<dt>Code de sortie</dt><dd>{en.code}</dd>\n</dl>"]
         parties.extend(_visite(en))
+        if ann is not None:
+            parties.append(_annotations(en, a, jeton, ann, raison_ann, exports, etat_fiches, aujourdhui, vue))
         return squelette("Rapport", "\n".join(parties), jeton)
     source = en.statique["theme"]
     parties = [
@@ -374,7 +376,7 @@ def rapport(en, jeton, ann=None, raison_ann=None, exports=(), etat_fiches=None, 
     parties.append(f'<p class="lien-visite"><a href="{e(_base(en, jeton, "visite"))}">Gérer la visite (lancer ou importer)'
                    "</a></p>")
     if ann is not None:
-        parties.append(_annotations(en, a, jeton, ann, raison_ann, exports, etat_fiches, aujourdhui))
+        parties.append(_annotations(en, a, jeton, ann, raison_ann, exports, etat_fiches, aujourdhui, vue))
     return squelette("Rapport", "\n".join(p for p in parties if p), jeton)
 
 
@@ -443,24 +445,45 @@ def _etat_fiches(etat_fiches):
             for i in etat_fiches.illisibles]
 
 
-def _bloc_outil(en, jeton, et, etat_fiches=None, aujourdhui=None):
+def _meta(et, vue):
+    """Ce qui a fait trouver l'outil : lignes du thème, pages de la visite, ce qu'il devient après un refus."""
     o = et.outil
-    classe = "outil barre" if et.section == "faux" else "outil"
+    if o.constat:
+        return "Constat de la visite"
     situation = catalogue.SITUATIONS.get(et.situation, "Annexe")
     if o.manuelle:
-        meta = f"Outil ajouté à la main · {situation}"
-    else:
-        meta = f"{situation} · {len(o.lignes)} ligne(s) · {o.traceur}"
+        return f"Outil ajouté à la main · {situation}"
+    parties = [situation] + ([f"{len(o.lignes)} ligne(s)"] if o.lignes else [])
+    if o.visite:
+        parties.append(f"visite : {visite.libelle_pages(o.visite.pages, vue.scan)}"
+                       + (" (balise Google commune à GTM et GA4)" if o.visite.ambigue else ""))
+        if vue.scan["phases"]["apres_refus"]["statut"] == "fait" and not o.annexe:
+            parties.append(f"après le refus : {_etat_apres(o.visite, vue.scan)}")
+    return " · ".join(parties + [o.traceur])
+
+
+def _contredit(et):
+    """Un verdict qui innocente l'outil, alors que la visite l'a vu se déclencher avant l'accord."""
+    v = et.outil.visite
+    if not v or v.ambigue or et.outil.annexe or not v.pages or et.verdict not in ("conforme", "faux_positif"):
+        return ""
+    return ('<p class="alerte">Verdict à revoir : pendant la visite, cet outil s\'est déclenché avant l\'accord du visiteur.'
+            "</p>\n")
+
+
+def _bloc_outil(en, jeton, et, etat_fiches=None, aujourdhui=None, vue=None):
+    o = et.outil
+    classe = "outil barre" if et.section == "faux" else "outil"
     suppression = (f'<form method="post" action="{e(_base(en, jeton, "supprimer"))}">'
                    f'<input type="hidden" name="id" value="{e(o.cle)}"><button type="submit">Supprimer cet outil</button>'
                    "</form>\n") if o.manuelle else ""
     return (f'<section class="{classe}" data-cle="{e(o.cle)}">\n<h3>{e(et.nom)}</h3>\n'
-            f'<p class="meta">{e(meta)} · verdict : {e(et.verdict)}</p>\n'
-            + _ligne_fiches(jeton, et, etat_fiches, aujourdhui)
+            f'<p class="meta">{e(_meta(et, vue))} · verdict : {e(et.verdict)}</p>\n'
+            + _contredit(et) + _ligne_fiches(jeton, et, etat_fiches, aujourdhui)
             + _formulaire_outil(en, jeton, et) + suppression + "</section>")
 
 
-def _annotations(en, analyse, jeton, ann, raison_ann, exports, etat_fiches=None, aujourdhui=None):
+def _annotations(en, analyse, jeton, ann, raison_ann, exports, etat_fiches=None, aujourdhui=None, vue=None):
     base = f"/rapport/{quote(en.client_dir, safe='')}/{quote(en.nom, safe='')}"
     parties = ["<h2>Outils et version client</h2>",
                f'<p><a href="{e(base)}/client" target="_blank" rel="noopener">Ouvrir la version client '
@@ -471,8 +494,8 @@ def _annotations(en, analyse, jeton, ann, raison_ann, exports, etat_fiches=None,
                        "<p>Les annotations et l'export sont désactivés tant que le fichier annotations.json n'est pas "
                        "réparé ou supprimé.</p>")
         return "\n".join(parties)
-    for et in outils.etats(analyse, ann):
-        parties.append(_bloc_outil(en, jeton, et, etat_fiches, aujourdhui))
+    for et in outils.etats(analyse, ann, vue):
+        parties.append(_bloc_outil(en, jeton, et, etat_fiches, aujourdhui, vue))
     r = ann["rapport"]
     parties.append(
         "<h2>Rapport client</h2>\n"

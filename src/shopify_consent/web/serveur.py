@@ -16,7 +16,6 @@ LIMITE_REQUETE = 50 * 1024 * 1024  # plafond du corps d'une requête d'analyse (
 LIMITE_FORMULAIRE = 1024 * 1024  # plafond du corps d'un formulaire d'annotation
 LIMITE_VISITE = 10 * 1024 * 1024  # plafond du corps d'une requête d'import de visite
 VISITE_EN_COURS = "Une visite est déjà en cours : attendez qu'elle se termine (environ 3 min 30)."
-RIEN_A_ANNOTER = "rien à annoter avant la V4 : ce rapport n'a pas de source statique (thème)"
 ACTIONS_ANNOTATION = ("annoter", "ajouter", "supprimer", "exporter")
 LIMITES = {**dict.fromkeys(ACTIONS_ANNOTATION, LIMITE_FORMULAIRE), "visiter": LIMITE_FORMULAIRE,
            "importer": LIMITE_VISITE}
@@ -103,12 +102,22 @@ class Gestionnaire(BaseHTTPRequestHandler):
         """Vue technique : le rapport V2.7 enrichi des annotations (si le rapport est lisible)."""
         entree = stockage.lire_rapport(dossier)
         echec = stockage.lire_echec(dossier)
-        if entree.rapport is None or entree.analyse is None:  # illisible, ou sans source statique : rien à annoter
+        vue, illisible = visite.du_rapport(entree)
+        if self._rien_a_annoter(entree, vue, illisible):
             return pages.rapport(entree, self.server.jeton, echec=echec)
         ann, raison = annotations.lire(dossier)
         etat = fiches.lire_dossier(self.server.dossier_fiches)  # relues à chaque affichage
         return pages.rapport(entree, self.server.jeton, ann, raison, exports.lister(dossier), etat,
-                             self.server.maintenant().date(), echec)
+                             self.server.maintenant().date(), echec, vue)
+
+    @staticmethod
+    def _rien_a_annoter(entree, vue, illisible):
+        """Raison pour laquelle le rapport n'a rien à annoter ni à exporter, None s'il y a un thème ou une visite."""
+        if entree.rapport is None:
+            return "rien à annoter : rapport illisible"
+        if entree.analyse is not None or vue is not None:
+            return None
+        return "rien à annoter : " + (f"visite illisible : {illisible}" if illisible else "ni thème ni visite")
 
     def _fiche(self, ident):
         """GET /fiche/<id> : l'id doit être [a-z0-9-]+, le fichier est <dossier des fiches>/<id>.md, jamais ailleurs."""
@@ -158,10 +167,12 @@ class Gestionnaire(BaseHTTPRequestHandler):
         entree = stockage.lire_rapport(dossier)
         if entree.rapport is None:
             return self._envoyer(200, pages.rapport(entree, self.server.jeton))
-        if entree.analyse is None:
-            return self._erreur(409, "Rien à annoter", RIEN_A_ANNOTER)
+        vue, illisible = visite.du_rapport(entree)
+        if rien := self._rien_a_annoter(entree, vue, illisible):
+            return self._erreur(409, "Rien à annoter", rien)
         ann, raison = annotations.lire(dossier)
-        self._envoyer(200, client.document_client(entree, ann, avertissement=raison))
+        self._envoyer(200, client.document_client(entree, ann, avertissement=raison, vue=vue,
+                                                  echec=stockage.lire_echec(dossier)[0]))
 
     def _diagnostic(self):
         """La visite en cours (la page se recharge seule), puis le rapport, ou la raison de l'échec s'il n'y en a pas."""
@@ -311,8 +322,9 @@ class Gestionnaire(BaseHTTPRequestHandler):
         entree = stockage.lire_rapport(dossier)
         if entree.rapport is None:
             return self._erreur(409, "Rapport illisible", f"illisible : {entree.raison}")
-        if entree.analyse is None:
-            return self._erreur(409, "Rien à annoter", RIEN_A_ANNOTER)
+        vue, illisible = visite.du_rapport(entree)
+        if rien := self._rien_a_annoter(entree, vue, illisible):
+            return self._erreur(409, "Rien à annoter", rien)
         try:
             champs = {k: v[0] for k, v in parse_qs(corps.decode("utf-8"), keep_blank_values=True).items()}
         except UnicodeDecodeError:
@@ -323,11 +335,12 @@ class Gestionnaire(BaseHTTPRequestHandler):
                 if raison:
                     return self._erreur(409, "Annotations illisibles", f"annotations illisibles : {raison}")
                 if action == "exporter":
-                    document = client.document_client(entree, ann, navigation=False)
+                    document = client.document_client(entree, ann, navigation=False, vue=vue,
+                                                      echec=stockage.lire_echec(dossier)[0])
                     exports.exporter(dossier, document, self.server.maintenant(), threading.Lock())
                 else:
                     if action == "annoter":
-                        nouveau = annotations.annoter(ann, entree.analyse, champs)
+                        nouveau = annotations.annoter(ann, entree.analyse, champs, vue)
                     elif action == "ajouter":
                         connues = {f.id for f in fiches.lire_dossier(self.server.dossier_fiches).fiches}
                         nouveau = annotations.ajouter(ann, champs, connues)

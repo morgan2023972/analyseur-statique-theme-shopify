@@ -145,7 +145,7 @@ def _champ_liste(champs, nom, liste):
     return v
 
 
-def annoter(ann, analyse, champs):
+def annoter(ann, analyse, champs, vue=None):
     """Applique le formulaire d'un outil ou du rapport (champs : nom -> texte, seuls les champs présents changent)."""
     ann = copy.deepcopy(ann)
     cible = champs.get("cible", "")
@@ -158,7 +158,7 @@ def annoter(ann, analyse, champs):
                 else:
                     ann["rapport"][nom] = v
         return ann
-    cibles = {o.cle: o for o in outils.grouper(analyse) + outils.outils_manuels(ann)}
+    cibles = {e.outil.cle: e.outil for e in outils.etats(analyse, ann, vue)}
     if cible not in cibles:
         raise Refus("champ « cible » : outil inconnu dans ce rapport")
     o = cibles[cible]
