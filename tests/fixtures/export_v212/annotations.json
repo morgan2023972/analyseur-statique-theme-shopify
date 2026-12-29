@@ -1,0 +1,28 @@
+{
+  "format": "annotations-v1",
+  "rapport": {
+    "conclusion": "Deux points **urgents** <à voir>.",
+    "realise_par": "Exemple & Cie"
+  },
+  "outils": {
+    "tiers non identifié|alpha.com": {
+      "verdict": "exempte",
+      "note_interne": "note interne"
+    },
+    "tiers non identifié|beta.co.uk": {
+      "verdict": "faux_positif"
+    },
+    "Meta Pixel": {
+      "priorite": "moyenne",
+      "pourquoi": "Texte à moi."
+    }
+  },
+  "manuelles": [
+    {
+      "id": "m1",
+      "nom": "Outil ajouté",
+      "categorie": "publicite",
+      "situation": "avant"
+    }
+  ]
+}

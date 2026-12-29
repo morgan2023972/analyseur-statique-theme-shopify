@@ -372,9 +372,9 @@ def test_MD3_dynamique_seul(s):
     for action in ("annoter", "ajouter", "supprimer", "exporter"):
         r = post_form(s, d, action, cible="x", nom="n", id="x")
         assert r.status == 409, action
-        assert "rien à annoter avant la V4" in r.lisible, action
+        assert "rien à annoter : visite illisible : « pages_visitees »" in r.lisible, action
     assert get(s, base(d) + "/client").status == 409
-    assert "rien à annoter avant la V4" in get(s, base(d) + "/client").lisible
+    assert "rien à annoter : visite illisible : « pages_visitees »" in get(s, base(d) + "/client").lisible
     assert photo(d) == avant  # rien n'a été écrit
     assert get(s, "/").status == 200
 
@@ -441,4 +441,4 @@ def test_MF1_readme():
     assert re.search(r"^#+ Contrat rapport\.json", readme, re.M)
     assert "tests/fixtures/contrat-rapport-v1/CONTRAT.md" in readme
     limites = readme.split("## Limites connues", 1)[1].split("\n## ", 1)[0]
-    assert "la source dynamique (scanner) est affichée en détail, mais ni annotée ni exportée avant la V4b" in limites
+    assert "Une visite d'avant les 4 pages (sans `pages_visitees`) est dite illisible" in limites
