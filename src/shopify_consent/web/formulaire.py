@@ -7,8 +7,8 @@ class FormulaireInvalide(ValueError):
     pass
 
 
-def decoder(corps, content_type):
-    """Retourne ({client, boutique, chemin}, zip) ; zip vaut None ou (nom du fichier, octets)."""
+def decoder(corps, content_type, champs=("client", "boutique", "chemin"), fichiers=("zip",)):
+    """Retourne ({champ: texte}, {fichier: (nom, octets)}) ; un champ absent vaut "", un fichier non choisi est absent."""
     if not content_type or not content_type.lower().lstrip().startswith("multipart/form-data"):
         raise FormulaireInvalide("formulaire multipart/form-data attendu")
     try:
@@ -16,21 +16,21 @@ def decoder(corps, content_type):
             b"Content-Type: " + content_type.encode("utf-8", "replace") + b"\r\n\r\n" + corps)
         if not msg.is_multipart():
             raise FormulaireInvalide("corps multipart introuvable")
-        champs = {"client": "", "boutique": "", "chemin": ""}
-        fichier_zip = None
+        textes = dict.fromkeys(champs, "")
+        recus = {}
         for partie in msg.iter_parts():
             nom = partie.get_param("name", header="content-disposition")
             if not isinstance(nom, str):
                 continue
             donnees = partie.get_payload(decode=True) or b""
-            if nom == "zip":
+            if nom in fichiers:
                 nom_fichier = partie.get_filename() or ""
                 if nom_fichier or donnees:  # nom vide et fichier vide : aucun fichier choisi
-                    fichier_zip = (nom_fichier, donnees)
-            elif nom in champs:
-                champs[nom] = donnees.decode("utf-8")
+                    recus[nom] = (nom_fichier, donnees)
+            elif nom in textes:
+                textes[nom] = donnees.decode("utf-8")
     except FormulaireInvalide:
         raise
     except Exception as e:  # corps indécodable
         raise FormulaireInvalide(f"formulaire illisible : {e}") from None
-    return champs, fichier_zip
+    return textes, recus

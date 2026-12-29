@@ -5,7 +5,7 @@ from urllib.parse import quote
 
 from .. import cli
 from ..settings import apps_cmp
-from . import catalogue, fiches, outils, rendu_fiche
+from . import catalogue, fiches, outils, rendu_fiche, stockage, visite
 
 CSS = """
 body { font-family: system-ui, sans-serif; margin: 2rem auto; max-width: 70rem; padding: 0 1rem; color: #1b1b1b; }
@@ -37,11 +37,12 @@ def e(valeur):
     return html.escape(str(valeur))
 
 
-def squelette(titre, corps, jeton):
+def squelette(titre, corps, jeton, recharger=None):
     j = quote(jeton, safe="")
-    return (f'<!doctype html>\n<html lang="fr">\n<head>\n<meta charset="utf-8">\n<title>{e(titre)}</title>\n'
+    entete = f'<meta http-equiv="refresh" content="{recharger}">\n' if recharger else ""
+    return (f'<!doctype html>\n<html lang="fr">\n<head>\n<meta charset="utf-8">\n{entete}<title>{e(titre)}</title>\n'
             f'<style>{CSS}</style>\n</head>\n<body>\n'
-            f'<nav><a href="/?jeton={j}">Rapports</a><a href="/nouveau?jeton={j}">Nouvelle analyse</a></nav>\n'
+            f'<nav><a href="/?jeton={j}">Rapports</a><a href="/nouveau?jeton={j}">Nouveau diagnostic</a></nav>\n'
             f'{corps}\n</body>\n</html>\n')
 
 
@@ -49,40 +50,136 @@ def url_rapport(client_dir, nom, jeton):
     return f"/rapport/{quote(client_dir, safe='')}/{quote(nom, safe='')}?jeton={quote(jeton, safe='')}"
 
 
+def url_diagnostic(jeton):
+    return f"/diagnostic?jeton={quote(jeton, safe='')}"
+
+
 def message(titre, texte, jeton):
     return squelette(titre, f"<h1>{e(titre)}</h1>\n<p class=\"erreur\">{e(texte)}</p>", jeton)
+
+
+CONFIRMER = ('<label class="case"><input type="checkbox" name="confirmer" value="oui"> C\'est bien la même boutique (à '
+             "cocher seulement si l'import a été refusé pour cette raison)</label>\n")
+AIDE_ADRESSE = ("La visite part de ce PC et dure environ 3 min 30 (4 pages). Elle n'aboutit que si la boutique vous voit "
+                "depuis la France ; sinon, faites la visite depuis le serveur en France et importez-la.")
+AIDE_IMPORT = "Le fichier direct.json (ou scan.json) écrit par le scanner sur le serveur en France."
 
 
 def formulaire(jeton, erreur=None, valeurs=None):
     v = valeurs or {}
     avertissement = f'<p class="erreur">{e(erreur)}</p>\n' if erreur else ""
     corps = (
-        "<h1>Nouvelle analyse</h1>\n" + avertissement +
+        "<h1>Nouveau diagnostic</h1>\n" + avertissement +
         f'<form method="post" action="/analyser?jeton={quote(jeton, safe="")}" enctype="multipart/form-data">\n'
         f'<label for="client">Client</label>\n<input type="text" id="client" name="client" value="{e(v.get("client", ""))}">\n'
         f'<label for="boutique">Boutique (nom ou URL)</label>\n'
         f'<input type="text" id="boutique" name="boutique" value="{e(v.get("boutique", ""))}">\n'
+        '<p class="aide">Donnez le thème, la visite, ou les deux. Pour un prospect dont vous n\'avez pas les fichiers, la '
+        "visite suffit.</p>\n"
+        "<h2>Thème</h2>\n"
         '<p class="aide">Choisissez une seule source : un dossier OU un fichier zip. Le dossier à donner est celui qui '
         'contient layout, sections et snippets.</p>\n'
         f'<label for="chemin">Chemin d\'un dossier de thème (à coller depuis l\'Explorateur)</label>\n'
         f'<input type="text" id="chemin" name="chemin" value="{e(v.get("chemin", ""))}">\n'
         '<label for="zip">ou fichier zip du thème (bouton)</label>\n'
         '<input type="file" id="zip" name="zip" accept=".zip">\n'
-        '<button type="submit">Analyser</button>\n</form>')
-    return squelette("Nouvelle analyse", corps, jeton)
+        "<h2>Visite de la boutique</h2>\n"
+        f'<label for="visite">Importer une visite déjà faite (bouton)</label>\n<p class="aide">{e(AIDE_IMPORT)}</p>\n'
+        '<input type="file" id="visite" name="visite" accept=".json">\n' + CONFIRMER +
+        f'<label for="adresse">ou adresse de la boutique, pour lancer la visite d\'ici</label>\n'
+        f'<p class="aide">{e(AIDE_ADRESSE)}</p>\n'
+        f'<input type="text" id="adresse" name="adresse" value="{e(v.get("adresse", ""))}">\n'
+        '<button type="submit">Lancer le diagnostic</button>\n</form>')
+    return squelette("Nouveau diagnostic", corps, jeton)
+
+
+# ---------- visite : en cours, impossible, à ajouter ----------
+
+def diagnostic_en_cours(v, jeton):
+    corps = (f"<h1>Diagnostic en cours</h1>\n<p>Visite de {e(v.adresse)} pour {e(v.client)} ({e(v.boutique)}), commencée à "
+             f"{e(v.debut.strftime('%H:%M'))}.</p>\n"
+             "<p>La visite de 4 pages dure environ 3 min 30. Cette page se recharge seule et passe au rapport à la fin ; "
+             "laissez l'interface ouverte.</p>"
+             + ("\n<p>Le thème est déjà analysé et rangé.</p>" if v.dossier is not None else ""))
+    return squelette("Diagnostic en cours", corps, jeton, recharger=5)
+
+
+def _bloc_echec(echec):
+    return ('<section class="visite-impossible">\n<h2>Visite impossible</h2>\n'
+            f'<p class="bandeau">{e(visite.phrase_echec(echec))}</p>\n'
+            f'<p>Adresse : {e(echec["adresse"])} · Date : {e(echec["date"].replace("T", " "))}</p>\n'
+            f'<p>Message du scanner : {e(echec["message"])}</p>\n</section>')
+
+
+def diagnostic_sans_visite(v, jeton):
+    """La visite est finie et aucun rapport ne la raconte : prospect sans visite, ou panne du scanner sur ce poste."""
+    parties = ["<h1>Diagnostic sans visite</h1>"]
+    parties.append(_bloc_echec(v.echec) if v.echec else f'<p class="erreur">{e(v.message)}</p>')
+    if v.dossier is not None:
+        parties.append("<p>Le rapport du thème est gardé : "
+                       f'<a href="{e(url_rapport(v.dossier.parent.name, v.dossier.name, jeton))}">ouvrir le rapport</a>.</p>')
+        action = _base_dossier(v.dossier.parent.name, v.dossier.name, jeton, "visiter")
+        champs, type_ = "", ""
+    else:
+        parties.append("<p>Aucun rapport n'a été créé.</p>")
+        action = f"/analyser?jeton={quote(jeton, safe='')}"
+        champs = (f'<input type="hidden" name="client" value="{e(v.client)}">\n'
+                  f'<input type="hidden" name="boutique" value="{e(v.boutique)}">\n')
+        type_ = ' enctype="multipart/form-data"'
+    parties.append(f'<form method="post" action="{e(action)}"{type_}>\n{champs}'
+                   f'<input type="hidden" name="adresse" value="{e(v.adresse)}">\n'
+                   '<button type="submit">Relancer la visite</button>\n</form>')
+    return squelette("Diagnostic sans visite", "\n".join(parties), jeton)
+
+
+def visite_du_rapport(en, jeton, echec=(None, None), erreur=None, adresse=None):
+    """Lancer ou importer la visite d'un rapport qui n'en a pas."""
+    parties = ["<h1>Visite de la boutique</h1>",
+               f'<p>Rapport : <a href="{e(url_rapport(en.client_dir, en.nom, jeton))}">{e(en.rapport["client"])}, '
+               f'{e(en.rapport["boutique"])}</a></p>']
+    if erreur:
+        parties.append(f'<p class="erreur">{e(erreur)}</p>')
+    if en.dynamique is not None:
+        parties.append(f"<p>{e(stockage.DEJA_UNE_VISITE)}.</p>")
+        return squelette("Visite de la boutique", "\n".join(parties), jeton)
+    parties.extend(_visite_impossible(echec))
+    if adresse is None:
+        propose = visite.completer_adresse(en.rapport["boutique"])
+        adresse = echec[0]["adresse"] if echec[0] else propose if visite.adresse_valide(propose) else ""
+    parties.append(
+        "<h2>Importer une visite</h2>\n"
+        f'<form method="post" action="{e(_base(en, jeton, "importer"))}" enctype="multipart/form-data">\n'
+        f'<label for="visite">Fichier de la visite</label>\n<p class="aide">{e(AIDE_IMPORT)}</p>\n'
+        '<input type="file" id="visite" name="visite" accept=".json">\n' + CONFIRMER +
+        '<button type="submit">Importer</button>\n</form>\n'
+        "<h2>Lancer la visite d'ici</h2>\n"
+        f'<form method="post" action="{e(_base(en, jeton, "visiter"))}">\n'
+        f'<label for="adresse">Adresse de la boutique</label>\n<p class="aide">{e(AIDE_ADRESSE)}</p>\n'
+        f'<input type="text" id="adresse" name="adresse" value="{e(adresse)}">\n'
+        '<button type="submit">Lancer la visite</button>\n</form>')
+    return squelette("Visite de la boutique", "\n".join(parties), jeton)
+
+
+def _visite_impossible(echec):
+    donnees, illisible = echec
+    if donnees:
+        return [_bloc_echec(donnees)]
+    return [f'<p class="illisible">{e(illisible)}</p>'] if illisible else []
 
 
 def _date(rapport):
     return rapport["date"].replace("T", " ")
 
 
-def accueil(entrees, jeton):
+def accueil(entrees, jeton, visite_en_cours=False):
     groupes = {}
     for en in entrees:
         client = en.rapport["client"] if en.rapport else en.client_dir
         groupes.setdefault(client, []).append(en)
     parties = ["<h1>Rapports</h1>",
                f'<p class="lien-fiches"><a href="/fiches?jeton={quote(jeton, safe="")}">Fiches de correction</a></p>']
+    if visite_en_cours:
+        parties.append(f'<p class="bandeau"><a href="{e(url_diagnostic(jeton))}">Diagnostic en cours</a></p>')
     if not groupes:
         parties.append("<p>Aucun rapport pour l'instant.</p>")
     for client in sorted(groupes, key=lambda c: (c.casefold(), c)):
@@ -111,6 +208,105 @@ def _sources(en):
     return ", ".join(noms)
 
 
+def _oui_non(valeur):
+    return "non mesuré" if valeur is None else "oui" if valeur else "non"
+
+
+def _tableau(classe, titres, lignes):
+    tetes = "".join(f"<th>{e(t)}</th>" for t in titres)
+    corps = "\n".join("<tr>" + "".join(f"<td>{e(c)}</td>" for c in l) + "</tr>" for l in lignes)
+    return f'<table class="{classe}">\n<thead><tr>{tetes}</tr></thead>\n<tbody>\n{corps}\n</tbody>\n</table>'
+
+
+def _nom_ligne(l):
+    """Nom client, suivi du nom de l'analyseur quand il ajoute quelque chose."""
+    if "|" in l.cle:  # service non identifié ou bibliothèque : le site et ses hôtes
+        return l.nom if l.hotes in ([], [l.nom]) else f"{l.nom} ({', '.join(l.hotes)})"
+    return l.nom if l.nom.casefold() == l.cle.casefold() else f"{l.nom} · {l.cle}"
+
+
+def _etat_page(p):
+    masculin = p["role"] == "panier"
+    if p["statut"] == "fait":
+        return "visité" if masculin else "visitée"
+    if p["statut"] == "sans_objet":
+        return "aucune trouvée"
+    return ("non visité : " if masculin else "non visitée : ") + (p.get("raison") or "raison inconnue")
+
+
+def _etat_apres(l, scan):
+    if l.revient:
+        return f"Revient : cookie {', '.join(l.revient)} ({visite.libelle_pages(l.pages_apres, scan)})"
+    return "Encore contacté, sans cookie" if l.contacte else "Ne revient pas"
+
+
+def _detail_visite(en):
+    """Détail d'un scan.json : tout y est échappé, une forme inattendue donne « visite illisible » et la clé."""
+    try:
+        scan = visite.lire(en.scan)
+    except visite.FormeInattendue as erreur:
+        return f'<p class="illisible">visite illisible : {e(erreur)}</p>'
+    vue = visite.construire(scan, en.analyse)
+    avant, apres, bandeau = scan["phases"]["avant_consentement"], scan["phases"]["apres_refus"], scan["bandeau"]
+    parties = [f'<p>Région mesurée : {e(scan["region_mesuree"] or "non mesurée")}</p>',
+               f'<p>Date de la visite : {e(scan["date"].replace("T", " "))}</p>']
+    if scan.get("acces") == "mot_de_passe":
+        parties.append("<p>Boutique protégée, ouverte avec son mot de passe : elle n'est pas en ligne.</p>")
+    parties.append("<h3>Bandeau</h3>")
+    if bandeau["statut"] != "fait":
+        parties.append(f'<p>Non testé : {e(bandeau.get("raison") or "raison inconnue")}</p>')
+    elif bandeau["detecte"]:
+        page = f' (page : {visite.LIBELLES_PAGES[bandeau["page"]].lower()})' if bandeau["page"] else ""
+        type_ = visite.BANDEAUX.get(bandeau["type"], bandeau["type"] or "type non reconnu")
+        parties.append(f"<p>Bandeau affiché : {e(type_)}{e(page)}</p>\n"
+                       f'<p>Refus au premier niveau : {_oui_non(bandeau["refus_premier_niveau"])}</p>')
+    else:
+        parties.append("<p>Aucun bandeau affiché</p>")
+    parties.append(f'<p>Bandeau demandé par Shopify : {_oui_non(bandeau["demande_par_shopify"])}</p>')
+    constats = visite.constats(scan)
+    if constats:
+        parties.append('<h3>Constats</h3>\n<ul class="constats">\n' + "\n".join(f"<li>{e(c)}</li>" for c in constats)
+                       + "\n</ul>")
+    parties.append("<h3>Page par page</h3>\n" + _tableau("pages", ("Page", "Statut", "Adresse"), [
+        (visite.LIBELLES_PAGES[p["role"]], _etat_page(p), p["adresse"] or "—") for p in scan["pages_visitees"]]))
+    theme = en.analyse is not None
+
+    def ligne(l, *milieu):
+        lieu = (", ".join(l.theme) or "pas trouvé dans le thème",) if theme else ()
+        return (_nom_ligne(l), visite.libelle_pages(l.pages, scan), *milieu, ", ".join(l.preuves), *lieu)
+
+    titre_theme = ("Dans le thème",) if theme else ()
+    parties.append("<h3>Traceurs avant consentement</h3>")
+    avant_ = [ligne(l) for l in vue.traceurs if l.pages]
+    if avant["statut"] != "fait":
+        parties.append(f'<p>Non testé : {e(avant.get("raison") or "visite non aboutie")}</p>')
+    elif avant_:
+        parties.append(_tableau("avant", ("Outil", "Pages", "Vu par", *titre_theme), avant_))
+    else:
+        parties.append("<p>Aucun traceur connu.</p>")
+    parties.append("<h3>Traceurs après un refus</h3>")
+    restes = [(_nom_ligne(l), _etat_apres(l, scan)) for l in vue.traceurs if l.revient or l.contacte]
+    if apres["statut"] != "fait":
+        parties.append(f'<p>Non testé : {e(apres.get("raison") or "raison inconnue")}</p>')
+    elif restes:
+        parties.append(_tableau("apres", ("Outil", "Après le refus"), restes))
+    else:
+        parties.append("<p>Aucun traceur connu ne reste après le refus.</p>")
+    if vue.inconnus:
+        etat = (lambda l: _etat_apres(l, scan)) if apres["statut"] == "fait" else (lambda l: "Non testé")
+        parties.append("<h3>Services tiers à identifier</h3>\n" + _tableau(
+            "a-identifier", ("Service", "Pages", "Après le refus", "Vu par", *titre_theme),
+            [ligne(l, etat(l)) for l in vue.inconnus]))
+    if vue.autres:
+        parties.append("<h3>Bandeau et bibliothèques (pour information)</h3>\n" + _tableau(
+            "autres", ("Service", "Pages", "Vu par", *titre_theme), [ligne(l) for l in vue.autres]))
+    if vue.cookies:
+        parties.append("<h3>Cookies</h3>\n" + _tableau(
+            "cookies", ("Nom", "Domaine", "Outil", "Avant consentement", "Après le refus"),
+            [(*c[:3], c[3] or "—", c[4] or ("—" if apres["statut"] == "fait" else "non testé")) for c in vue.cookies]))
+    return "\n".join(parties)
+
+
 def _visite(en):
     """Bloc « Visite de la boutique » (source dynamique) puis une ligne par source de type non pris en charge."""
     parties = []
@@ -123,7 +319,7 @@ def _visite(en):
             f'<p class="visite-version">Version de l\'outil : {e(d["version_outil"])}</p>\n'
             f'<p class="visite-code">Code de la source : {d["code_sortie"]}</p>\n'
             f'<p class="code-global">Code global du rapport : {en.code}</p>\n'
-            '<p class="aide">Affichage détaillé prévu en V4.</p>\n</section>')
+            + _detail_visite(en) + "\n</section>")
     parties.extend(f'<p class="source-inconnue">source non prise en charge : {e(t)}</p>' for t in en.inconnues)
     return parties
 
@@ -135,13 +331,14 @@ def _liste(classe, titre, items):
     return f'<h2>{e(titre)}</h2>\n<ul class="{classe}">\n{lis}\n</ul>'
 
 
-def rapport(en, jeton, ann=None, raison_ann=None, exports=(), etat_fiches=None, aujourdhui=None):
+def rapport(en, jeton, ann=None, raison_ann=None, exports=(), etat_fiches=None, aujourdhui=None,
+            echec=(None, None)):
     if en.rapport is None:
         corps = (f"<h1>Rapport illisible</h1>\n<p>{e(en.client_dir)} / {e(en.nom)}</p>\n"
                  f'<p class="illisible">illisible : {e(en.raison)}</p>')
         return squelette("Rapport illisible", corps, jeton)
     r, a = en.rapport, en.analyse
-    if a is None:  # rapport sans source statique (V2.12) : en-tête et visite, rien à annoter avant la V4
+    if a is None:  # rapport sans source statique : en-tête et visite, rien à annoter avant la V4b
         parties = ["<h1>Rapport</h1>",
                    f"<dl>\n<dt>Client</dt><dd>{e(r['client'])}</dd>\n<dt>Boutique</dt><dd>{e(r['boutique'])}</dd>\n"
                    f"<dt>Date</dt><dd>{e(_date(r))}</dd>\n<dt>Code de sortie</dt><dd>{en.code}</dd>\n</dl>"]
@@ -172,6 +369,10 @@ def rapport(en, jeton, ann=None, raison_ann=None, exports=(), etat_fiches=None, 
                           [f"{u['fichier']} : {u['raison']}" for u in a["non_analyses"]]))
     parties.append(f'<p class="resume">{e(cli.ligne_resume(a))}</p>')
     parties.extend(_visite(en))
+    if en.dynamique is None:
+        parties.extend(_visite_impossible(echec))
+    parties.append(f'<p class="lien-visite"><a href="{e(_base(en, jeton, "visite"))}">Gérer la visite (lancer ou importer)'
+                   "</a></p>")
     if ann is not None:
         parties.append(_annotations(en, a, jeton, ann, raison_ann, exports, etat_fiches, aujourdhui))
     return squelette("Rapport", "\n".join(p for p in parties if p), jeton)
@@ -182,9 +383,12 @@ def _options(valeurs, libelles, courant):
                    for v in valeurs)
 
 
+def _base_dossier(client_dir, nom, jeton, action):
+    return f"/rapport/{quote(client_dir, safe='')}/{quote(nom, safe='')}/{action}?jeton={quote(jeton, safe='')}"
+
+
 def _base(en, jeton, action):
-    return (f"/rapport/{quote(en.client_dir, safe='')}/{quote(en.nom, safe='')}/{action}"
-            f"?jeton={quote(jeton, safe='')}")
+    return _base_dossier(en.client_dir, en.nom, jeton, action)
 
 
 def _formulaire_outil(en, jeton, et):

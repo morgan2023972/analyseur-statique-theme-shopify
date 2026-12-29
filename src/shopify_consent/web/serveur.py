@@ -9,13 +9,17 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, unquote, urlsplit
 
-from . import annotations, client, exports, fiches, formulaire, pages, stockage
+from . import annotations, client, exports, fiches, formulaire, pages, scanner, stockage, visite
 from .archive import Refus
 
 LIMITE_REQUETE = 50 * 1024 * 1024  # plafond du corps d'une requête d'analyse (le zip compressé)
 LIMITE_FORMULAIRE = 1024 * 1024  # plafond du corps d'un formulaire d'annotation
+LIMITE_VISITE = 10 * 1024 * 1024  # plafond du corps d'une requête d'import de visite
+VISITE_EN_COURS = "Une visite est déjà en cours : attendez qu'elle se termine (environ 3 min 30)."
 RIEN_A_ANNOTER = "rien à annoter avant la V4 : ce rapport n'a pas de source statique (thème)"
-ACTIONS = ("annoter", "ajouter", "supprimer", "exporter")
+ACTIONS_ANNOTATION = ("annoter", "ajouter", "supprimer", "exporter")
+LIMITES = {**dict.fromkeys(ACTIONS_ANNOTATION, LIMITE_FORMULAIRE), "visiter": LIMITE_FORMULAIRE,
+           "importer": LIMITE_VISITE}
 
 
 class Serveur(ThreadingHTTPServer):
@@ -23,12 +27,13 @@ class Serveur(ThreadingHTTPServer):
     allow_reuse_address = os.name != "nt"  # sous Windows, SO_REUSEADDR laisserait prendre un port déjà occupé
     allow_reuse_port = False
 
-    def __init__(self, donnees, port, maintenant=None, dossier_fiches=None):
+    def __init__(self, donnees, port, maintenant=None, dossier_fiches=None, commande_scanner=None):
         self.donnees = Path(donnees)
         self.dossier_fiches = Path(dossier_fiches) if dossier_fiches else self.donnees / fiches.DOSSIER
         self.jeton = secrets.token_urlsafe(32)
         self.maintenant = maintenant or datetime.now
         self.verrou = threading.Lock()
+        self.visites = scanner.Visites(self.donnees, commande_scanner, self.verrou, self.maintenant)
         super().__init__(("127.0.0.1", port), Gestionnaire)
 
     def server_bind(self):
@@ -37,13 +42,18 @@ class Serveur(ThreadingHTTPServer):
         socketserver.TCPServer.server_bind(self)  # sans la résolution de nom de HTTPServer.server_bind
         self.server_name, self.server_port = "127.0.0.1", self.server_address[1]
 
+    def server_close(self):
+        self.visites.arreter()
+        super().server_close()
 
-def creer_serveur(donnees, port, maintenant=None, fiches=None):
+
+def creer_serveur(donnees, port, maintenant=None, fiches=None, scanner=None):
     """Crée le dossier de données (jamais celui des fiches), ouvre le port (OSError s'il est occupé), puis purge les
-    travaux interrompus. `fiches` : dossier des fiches de correction, <données>/fiches par défaut."""
+    travaux interrompus. `fiches` : dossier des fiches de correction, <données>/fiches par défaut. `scanner` : commande du
+    scanner de boutique (texte ou liste d'arguments), scanner-boutique par défaut."""
     donnees = Path(donnees)
     donnees.mkdir(parents=True, exist_ok=True)
-    srv = Serveur(donnees, port, maintenant, fiches)
+    srv = Serveur(donnees, port, maintenant, fiches, scanner)
     stockage.purger_travaux(donnees)
     return srv
 
@@ -92,12 +102,13 @@ class Gestionnaire(BaseHTTPRequestHandler):
     def _page_rapport(self, dossier):
         """Vue technique : le rapport V2.7 enrichi des annotations (si le rapport est lisible)."""
         entree = stockage.lire_rapport(dossier)
+        echec = stockage.lire_echec(dossier)
         if entree.rapport is None or entree.analyse is None:  # illisible, ou sans source statique : rien à annoter
-            return pages.rapport(entree, self.server.jeton)
+            return pages.rapport(entree, self.server.jeton, echec=echec)
         ann, raison = annotations.lire(dossier)
         etat = fiches.lire_dossier(self.server.dossier_fiches)  # relues à chaque affichage
         return pages.rapport(entree, self.server.jeton, ann, raison, exports.lister(dossier), etat,
-                             self.server.maintenant().date())
+                             self.server.maintenant().date(), echec)
 
     def _fiche(self, ident):
         """GET /fiche/<id> : l'id doit être [a-z0-9-]+, le fichier est <dossier des fiches>/<id>.md, jamais ailleurs."""
@@ -116,9 +127,12 @@ class Gestionnaire(BaseHTTPRequestHandler):
         chemin = urlsplit(self.path).path
         jeton = self.server.jeton
         if chemin == "/":
-            return self._envoyer(200, pages.accueil(stockage.lister(self.server.donnees), jeton))
+            return self._envoyer(200, pages.accueil(stockage.lister(self.server.donnees), jeton,
+                                                    self.server.visites.occupee))
         if chemin == "/nouveau":
             return self._envoyer(200, pages.formulaire(jeton))
+        if chemin == "/diagnostic":
+            return self._diagnostic()
         if chemin == "/fiches":
             return self._envoyer(200, pages.liste_fiches(fiches.lire_dossier(self.server.dossier_fiches), jeton,
                                                          self.server.maintenant().date()))
@@ -132,6 +146,8 @@ class Gestionnaire(BaseHTTPRequestHandler):
                     return self._envoyer(200, self._page_rapport(dossier))
                 if segments[2] == "client" and len(segments) == 3:
                     return self._apercu(dossier)
+                if segments[2] == "visite" and len(segments) == 3:
+                    return self._page_visite(dossier)
                 if segments[2] == "export" and len(segments) == 4:
                     octets = exports.lire(dossier, segments[3])
                     if octets is not None:
@@ -147,6 +163,30 @@ class Gestionnaire(BaseHTTPRequestHandler):
         ann, raison = annotations.lire(dossier)
         self._envoyer(200, client.document_client(entree, ann, avertissement=raison))
 
+    def _diagnostic(self):
+        """La visite en cours (la page se recharge seule), puis le rapport, ou la raison de l'échec s'il n'y en a pas."""
+        v = self.server.visites.courante
+        if v is None:
+            return self._erreur(404, "Aucune visite", "Aucune visite n'a été lancée depuis l'ouverture de l'interface.")
+        if v.en_cours:
+            return self._envoyer(200, pages.diagnostic_en_cours(v, self.server.jeton))
+        if v.a_un_resultat:
+            return self._vers_rapport(v.dossier)
+        self._envoyer(200, pages.diagnostic_sans_visite(v, self.server.jeton))
+
+    def _vers_rapport(self, dossier):
+        self._envoyer(303, "", {"Location": pages.url_rapport(dossier.parent.name, dossier.name, self.server.jeton)})
+
+    def _vers_diagnostic(self):
+        self._envoyer(303, "", {"Location": pages.url_diagnostic(self.server.jeton)})
+
+    def _page_visite(self, dossier, statut=200, erreur=None, adresse=None):
+        entree = stockage.lire_rapport(dossier)
+        if entree.rapport is None:
+            return self._envoyer(statut, pages.rapport(entree, self.server.jeton))
+        self._envoyer(statut, pages.visite_du_rapport(entree, self.server.jeton, stockage.lire_echec(dossier), erreur,
+                                                      adresse))
+
     # ----- POST
 
     def do_POST(self):
@@ -156,8 +196,8 @@ class Gestionnaire(BaseHTTPRequestHandler):
         segments = self._decouper(url.path)
         if url.path == "/analyser":
             limite, action = LIMITE_REQUETE, None
-        elif segments and len(segments) == 3 and segments[2] in ACTIONS:
-            limite, action = LIMITE_FORMULAIRE, segments[2]
+        elif segments and len(segments) == 3 and segments[2] in LIMITES:
+            limite, action = LIMITES[segments[2]], segments[2]
         else:
             return self._erreur(404, "Page introuvable", "Cette page n'existe pas.")
         longueur = self.headers.get("Content-Length")
@@ -183,22 +223,89 @@ class Gestionnaire(BaseHTTPRequestHandler):
         dossier = stockage.trouver(self.server.donnees, segments[0], segments[1])
         if dossier is None:
             return self._erreur(404, "Page introuvable", "Ce rapport n'existe pas.")
-        self._annotation(dossier, action, corps)
+        if action in ACTIONS_ANNOTATION:
+            return self._annotation(dossier, action, corps)
+        self._ajouter_visite(dossier, action, corps)
 
     def _analyser(self, corps):
+        """Nouveau diagnostic : le thème s'il est donné, puis la visite (lancée d'ici, ou importée)."""
+        srv = self.server
         try:
-            champs, fichier_zip = formulaire.decoder(corps, self.headers.get("Content-Type", ""))
+            champs, recus = formulaire.decoder(
+                corps, self.headers.get("Content-Type", ""),
+                ("client", "boutique", "chemin", "adresse", "confirmer"), ("zip", "visite"))
         except formulaire.FormulaireInvalide as e:
             return self._erreur(400, "Requête refusée", str(e))
+        _, scan = recus.get("visite", (None, None))
+        reservee = False
         try:
-            client_dir, nom = stockage.analyser_et_stocker(
-                self.server.donnees, self.server.verrou, self.server.maintenant,
-                champs["client"], champs["boutique"], champs["chemin"], fichier_zip)
+            adresse = self._adresse(champs["adresse"]) if champs["adresse"].strip() else ""
+            if adresse and scan is not None:
+                raise Refus("lancez la visite d'ici (champ « adresse ») ou importez-en une (champ « visite »), pas les deux")
+            nom_client, boutique, _, _ = stockage.identite(champs["client"], champs["boutique"])
+            if adresse:
+                reservee = srv.visites.reserver()
+                if not reservee:
+                    return self._erreur(409, "Visite déjà en cours", VISITE_EN_COURS)
+            dossier = None
+            if not adresse or champs["chemin"].strip() or "zip" in recus:
+                dossier = stockage.analyser_et_stocker(srv.donnees, srv.verrou, srv.maintenant, nom_client, boutique,
+                                                       champs["chemin"], recus.get("zip"), scan, bool(champs["confirmer"]))
+            if adresse:
+                reservee = False  # la place est rendue par la visite elle-même
+                srv.visites.demarrer(scanner.Visite(nom_client, boutique, adresse, srv.maintenant(), dossier))
+                return self._vers_diagnostic()
         except Refus as e:
-            return self._envoyer(400, pages.formulaire(self.server.jeton, str(e), champs))
+            return self._envoyer(400, pages.formulaire(srv.jeton, str(e), champs))
         except Exception as e:  # une analyse ne doit jamais faire tomber le serveur
             return self._erreur(500, "Erreur interne", f"{type(e).__name__} : {e}")
-        self._envoyer(303, "", {"Location": pages.url_rapport(client_dir, nom, self.server.jeton)})
+        finally:
+            if reservee:
+                srv.visites.liberer()
+        self._vers_rapport(dossier)
+
+    @staticmethod
+    def _adresse(texte):
+        adresse = visite.completer_adresse(texte)
+        if not visite.adresse_valide(adresse):
+            raise Refus("champ « adresse » : adresse de boutique invalide (exemple : https://maboutique.fr)")
+        return adresse
+
+    def _ajouter_visite(self, dossier, action, corps):
+        """Lance ou importe une visite pour un rapport qui n'en a pas encore."""
+        srv = self.server
+        if not srv.visites.reserver():  # l'import aussi : la visite en cours écrit peut-être dans ce rapport
+            return self._erreur(409, "Visite déjà en cours", VISITE_EN_COURS)
+        reservee, saisie = True, None
+        try:
+            entree = stockage.lire_rapport(dossier)
+            if entree.rapport is None:
+                return self._erreur(409, "Rapport illisible", f"illisible : {entree.raison}")
+            if entree.dynamique is not None:
+                return self._erreur(409, "Visite déjà présente", stockage.DEJA_UNE_VISITE)
+            if action == "visiter":
+                champs = parse_qs(corps.decode("utf-8"), keep_blank_values=True)
+                saisie = (champs.get("adresse") or [""])[0]
+                r = entree.rapport
+                v = scanner.Visite(r["client"], r["boutique"], self._adresse(saisie), srv.maintenant(), dossier)
+                reservee = False
+                srv.visites.demarrer(v)
+                return self._vers_diagnostic()
+            champs, recus = formulaire.decoder(corps, self.headers.get("Content-Type", ""), ("confirmer",), ("visite",))
+            with srv.verrou:
+                stockage.importer_visite(dossier, recus.get("visite", ("", b""))[1], bool(champs["confirmer"]))
+        except Refus as e:
+            return self._page_visite(dossier, 400, str(e), saisie)
+        except (formulaire.FormulaireInvalide, UnicodeDecodeError) as e:
+            return self._erreur(400, "Requête refusée", f"formulaire illisible : {e}")
+        except OSError as e:
+            return self._erreur(500, "Écriture impossible", f"écriture impossible ({e.strerror or e})")
+        except Exception as e:  # jamais de plantage du serveur
+            return self._erreur(500, "Erreur interne", f"{type(e).__name__} : {e}")
+        finally:
+            if reservee:
+                srv.visites.liberer()
+        self._vers_rapport(dossier)
 
     def _annotation(self, dossier, action, corps):
         entree = stockage.lire_rapport(dossier)
@@ -233,4 +340,4 @@ class Gestionnaire(BaseHTTPRequestHandler):
             return self._erreur(500, "Écriture impossible", f"écriture impossible ({e.strerror or e})")
         except Exception as e:  # jamais de plantage du serveur
             return self._erreur(500, "Erreur interne", f"{type(e).__name__} : {e}")
-        self._envoyer(303, "", {"Location": pages.url_rapport(dossier.parent.name, dossier.name, self.server.jeton)})
+        self._vers_rapport(dossier)

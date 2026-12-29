@@ -98,6 +98,15 @@ TRACEURS = {
                                                 "Lecteur vidéo YouTube ou Vimeo intégré à vos pages."),
 }
 
+# Services que seul le scanner de boutique sait nommer (visite) : outils de bandeau et bibliothèques publiques.
+VISITE = {
+    **{nom: Traceur(nom, "bandeau", "Votre outil de bandeau cookies.")
+       for nom in ("Didomi", "Usercentrics", "iubenda", "Pandectes")},
+    **{nom: Traceur(nom, "technique", "Bibliothèque de code hébergée sur un serveur public.")
+       for nom in ("jQuery", "cdnjs", "jsDelivr", "unpkg", "Google Hosted Libraries")},
+    "Google Fonts": Traceur("Google Fonts", "technique", "Polices de caractères hébergées par Google."),
+}
+
 SITUATIONS = {
     "avant": "Se déclenche avant le consentement",
     "confirmer": "Probablement bloqué par votre bandeau, à confirmer",

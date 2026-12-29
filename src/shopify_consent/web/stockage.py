@@ -1,20 +1,26 @@
-"""Stockage des rapports : <données>/<client>/<AAAA-MM-JJ_HHMMSS>_<boutique>/ (analyse.json, rapport.json, theme.zip, theme/)."""
+"""Stockage des rapports : <données>/<client>/<AAAA-MM-JJ_HHMMSS>_<boutique>/ (rapport.json, analyse.json, scan.json,
+visite-impossible.json, theme.zip, theme/)."""
 import json
 import os
 import re
+import secrets
 import shutil
 import tempfile
 import unicodedata
 from pathlib import Path
 
 from .. import __version__, cli
-from . import archive
+from . import archive, visite
 from .archive import Refus
 
 RESERVES = {"CON", "PRN", "AUX", "NUL"} | {f"COM{i}" for i in range(1, 10)} | {f"LPT{i}" for i in range(1, 10)}
 PREFIXE_TRAVAIL = ".en-cours-"
 LONGUEUR_MAX = 60
 DOSSIER_FICHES = "fiches"  # <données>/fiches/ : les fiches de correction, jamais un client
+FICHIER_SCAN = "scan.json"
+FICHIER_ECHEC = "visite-impossible.json"  # pourquoi la visite n'a pas pu se faire : pas une source du rapport
+VERSION_INCONNUE = "inconnue"  # une visite importée ne dit pas la version du scanner
+DEJA_UNE_VISITE = "ce rapport contient déjà une visite : faites un nouveau diagnostic pour en ajouter une autre"
 INVITATION = "Choisissez le dossier qui contient layout, sections et snippets."
 
 
@@ -42,13 +48,9 @@ def est_dossier_fiches(nom):
     return nom.rstrip(" .").casefold() == DOSSIER_FICHES
 
 
-def analyser_et_stocker(donnees, verrou, maintenant, client, boutique, chemin, fichier_zip):
-    """Analyse (dossier ou zip) puis range le rapport. Retourne (nom du dossier client, nom du dossier du rapport).
-    Rien n'est visible dans <données> tant que le rapport n'est pas complet : refus = aucun dossier."""
-    donnees = Path(donnees)
-    client, boutique, chemin = client.strip(), boutique.strip(), chemin.strip()
-    if len(chemin) >= 2 and chemin[0] == chemin[-1] == '"':  # « Copier en tant que chemin » de l'Explorateur
-        chemin = chemin[1:-1].strip()
+def identite(client, boutique):
+    """(client, boutique, dossier du client, partie « boutique » du dossier du rapport), ou Refus."""
+    client, boutique = client.strip(), boutique.strip()
     if not client:
         raise Refus("champ « client » obligatoire")
     if not boutique:
@@ -60,55 +62,164 @@ def analyser_et_stocker(donnees, verrou, maintenant, client, boutique, chemin, f
         raise _champ_vide("boutique")
     if est_dossier_fiches(nom_client):
         raise Refus("champ « client » : nom réservé (dossier des fiches)")
+    return client, boutique, nom_client, nom_boutique
+
+
+def dossier_de_travail(donnees):
+    return Path(tempfile.mkdtemp(dir=donnees, prefix=PREFIXE_TRAVAIL))
+
+
+def _octets_json(d):
+    return (json.dumps(d, ensure_ascii=False, indent=2) + "\n").encode("utf-8")
+
+
+def _source_statique(travail, chemin, fichier_zip):
+    """Analyse le thème, écrit analyse.json dans `travail` et retourne la source du rapport."""
+    if fichier_zip:
+        nom_zip, octets = fichier_zip
+        theme_ref = Path(nom_zip.replace("\\", "/")).name or "theme.zip"
+        try:
+            (travail / "theme.zip").write_bytes(octets)
+        except OSError as e:
+            raise Refus(f"zip refusé : extraction impossible ({e.strerror or e})") from None
+        racine = archive.extraire(octets, travail / "theme")
+    else:
+        racine = Path(chemin)
+        try:
+            if racine.is_dir():
+                racine = archive.racine_theme(racine)  # JA1 : dossier extrait dans un dossier du même nom
+        except OSError:
+            pass
+        theme_ref = str(racine.resolve())
+    try:
+        d = cli.resultat(racine)
+    except OSError as e:
+        raise Refus(f"erreur : lecture du thème impossible ({e.strerror or e})") from None
+    if "erreur" in d:
+        raise Refus(f"erreur : {d['erreur']} {INVITATION}")
+    (travail / "analyse.json").write_bytes((cli.texte_json(d) + "\n").encode("utf-8"))
+    return {"type": "statique", "version_outil": __version__, "theme": theme_ref, "code_sortie": d["code_sortie"],
+            "fichier": "analyse.json"}
+
+
+def analyser_et_stocker(donnees, verrou, maintenant, client, boutique, chemin, fichier_zip, octets_scan=None,
+                        confirme=False):
+    """Analyse le thème (dossier ou zip) et range le rapport, avec la visite importée s'il y en a une ; une visite seule
+    suffit. Retourne le dossier du rapport.
+    Rien n'est visible dans <données> tant que le rapport n'est pas complet : refus = aucun dossier."""
+    donnees = Path(donnees)
+    chemin = chemin.strip()
+    if len(chemin) >= 2 and chemin[0] == chemin[-1] == '"':  # « Copier en tant que chemin » de l'Explorateur
+        chemin = chemin[1:-1].strip()
+    client, boutique, _, _ = identite(client, boutique)
     if chemin and fichier_zip:
         raise Refus("indiquez soit un chemin (champ « chemin »), soit un zip (champ « zip »), pas les deux")
-    if not chemin and not fichier_zip:
-        raise Refus("indiquez un chemin de dossier (champ « chemin ») ou un fichier zip (champ « zip »)")
+    if not chemin and not fichier_zip and octets_scan is None:
+        raise Refus("indiquez un thème : chemin de dossier (champ « chemin ») ou fichier zip (champ « zip ») ; ou "
+                    "l'adresse de la boutique (champ « adresse »), ou une visite déjà faite (champ « visite »)")
+    scan = None
+    if octets_scan is not None:
+        scan = scan_importe(octets_scan, boutique, confirme)
+        if scan["code_sortie"] == 2:
+            e = visite.echec(scan)
+            raise Refus(f"champ « visite » : cette visite n'a pas abouti ({e['message']}). {visite.phrase_echec(e)}")
 
-    travail = Path(tempfile.mkdtemp(dir=donnees, prefix=PREFIXE_TRAVAIL))
-    reussi = False
+    travail = dossier_de_travail(donnees)
     try:
         date = maintenant()
-        if fichier_zip:
-            nom_zip, octets = fichier_zip
-            theme_ref = Path(nom_zip.replace("\\", "/")).name or "theme.zip"
-            try:
-                (travail / "theme.zip").write_bytes(octets)
-            except OSError as e:
-                raise Refus(f"zip refusé : extraction impossible ({e.strerror or e})") from None
-            racine = archive.extraire(octets, travail / "theme")
-        else:
-            racine = Path(chemin)
-            try:
-                if racine.is_dir():
-                    racine = archive.racine_theme(racine)  # JA1 : dossier extrait dans un dossier du même nom
-            except OSError:
-                pass
-            theme_ref = str(racine.resolve())
         try:
-            d = cli.resultat(racine)
-        except OSError as e:
-            raise Refus(f"erreur : lecture du thème impossible ({e.strerror or e})") from None
-        if "erreur" in d:
-            raise Refus(f"erreur : {d['erreur']} {INVITATION}")
-        rapport = {
-            "format": "rapport-v1", "client": client, "boutique": boutique,
-            "date": date.isoformat(timespec="seconds"),
-            "sources": [{"type": "statique", "version_outil": __version__, "theme": theme_ref,
-                         "code_sortie": d["code_sortie"], "fichier": "analyse.json"}],
-        }
-        try:
-            (travail / "analyse.json").write_bytes((cli.texte_json(d) + "\n").encode("utf-8"))
-            (travail / "rapport.json").write_bytes(
-                (json.dumps(rapport, ensure_ascii=False, indent=2) + "\n").encode("utf-8"))
+            sources = [_source_statique(travail, chemin, fichier_zip)] if chemin or fichier_zip else []
+            if scan:
+                (travail / FICHIER_SCAN).write_bytes(octets_scan)
+                sources.append(_source_importee(scan))
+            rapport = {"format": "rapport-v1", "client": client, "boutique": boutique,
+                       "date": date.isoformat(timespec="seconds"), "sources": sources}
+            (travail / "rapport.json").write_bytes(_octets_json(rapport))
         except OSError as e:
             raise Refus(f"erreur : écriture impossible ({e.strerror or e})") from None
-        final = _placer(donnees, verrou, travail, nom_client, f"{date.strftime('%Y-%m-%d_%H%M%S')}_{nom_boutique}")
-        reussi = True
-        return final.parent.name, final.name
+        return placer(donnees, verrou, travail, client, boutique, date)
     finally:
-        if not reussi:
-            shutil.rmtree(travail, ignore_errors=True)
+        shutil.rmtree(travail, ignore_errors=True)  # déjà renommé si tout a réussi
+
+
+def placer(donnees, verrou, travail, client, boutique, date):
+    """Range le dossier de travail à sa place définitive ; retourne le dossier du rapport."""
+    _, _, nom_client, nom_boutique = identite(client, boutique)
+    return _placer(donnees, verrou, travail, nom_client, f"{date.strftime('%Y-%m-%d_%H%M%S')}_{nom_boutique}")
+
+
+# ---------- visite ajoutée à un rapport ----------
+
+def _source_importee(scan):
+    return {"type": "dynamique", "version_outil": VERSION_INCONNUE, "url": scan["url"], "pays": scan["pays"],
+            "code_sortie": scan["code_sortie"], "fichier": FICHIER_SCAN}
+
+
+def scan_importe(octets, boutique, confirme):
+    """Le scan d'un fichier choisi par l'utilisateur, ou Refus avec le problème."""
+    if not octets:
+        raise Refus("champ « visite » : fichier vide ou absent")
+    try:
+        scan = json.loads(octets.decode("utf-8"))
+    except (ValueError, RecursionError):
+        raise Refus("champ « visite » : ce fichier n'est pas un JSON valide") from None
+    try:
+        visite.lire(scan)
+    except visite.FormeInattendue as e:
+        raise Refus(f"champ « visite » : ce fichier n'est pas une visite du scanner : {e}") from None
+    if not confirme and not visite.meme_boutique(boutique, scan["url"]):
+        raise Refus(f"champ « visite » : la visite porte sur {scan['url']}, le rapport sur « {boutique} ». Si c'est bien la "
+                    "même boutique, cochez la case qui le confirme et recommencez.")
+    return scan
+
+
+def _ecrire_atomique(chemin, octets):
+    tmp = chemin.with_name(f".{chemin.name}-{secrets.token_hex(4)}.tmp")
+    try:
+        tmp.write_bytes(octets)
+        os.replace(tmp, chemin)
+    finally:
+        tmp.unlink(missing_ok=True)
+
+
+def garder_echec(dossier, echec):
+    _ecrire_atomique(Path(dossier) / FICHIER_ECHEC, _octets_json(echec))
+
+
+def oublier_echec(dossier):
+    (Path(dossier) / FICHIER_ECHEC).unlink(missing_ok=True)
+
+
+def lire_echec(dossier):
+    """(échec de la visite ou None, raison si le fichier est illisible ou None)."""
+    chemin = Path(dossier) / FICHIER_ECHEC
+    try:
+        if not chemin.exists():
+            return None, None
+        return visite.valider_echec(_lire_json(chemin, FICHIER_ECHEC)), None
+    except visite.FormeInattendue as e:
+        return None, f"{FICHIER_ECHEC} illisible : {e}"
+    except (OSError, ValueError) as e:
+        return None, f"{FICHIER_ECHEC} illisible ({e})"
+
+
+def importer_visite(dossier, octets, confirme):
+    """Ajoute à un rapport lisible et sans visite celle du fichier choisi. Une visite qui n'a pas abouti (code 2) n'est
+    pas une source : seule sa raison est gardée."""
+    dossier = Path(dossier)
+    rapport = lire_rapport(dossier).rapport
+    scan = scan_importe(octets, rapport["boutique"], confirme)
+    if scan["code_sortie"] == 2:
+        garder_echec(dossier, visite.echec(scan))
+        return
+    _ecrire_atomique(dossier / FICHIER_SCAN, octets)
+    try:  # rapport.json en dernier : il ne désigne jamais un fichier absent
+        _ecrire_atomique(dossier / "rapport.json",
+                         _octets_json({**rapport, "sources": [*rapport["sources"], _source_importee(scan)]}))
+    except OSError:
+        (dossier / FICHIER_SCAN).unlink(missing_ok=True)
+        raise
+    oublier_echec(dossier)
 
 
 def _placer(donnees, verrou, travail, nom_client, base):
@@ -152,7 +263,7 @@ def _lire_json(chemin, nom):
         raise ValueError(f"{nom} illisible ({e.strerror or e})") from None
     try:
         return json.loads(octets.decode("utf-8"))
-    except (UnicodeDecodeError, ValueError) as e:
+    except (UnicodeDecodeError, ValueError, RecursionError) as e:
         raise ValueError(f"{nom} n'est pas un JSON valide : {e}") from None
 
 
@@ -305,7 +416,8 @@ def lire_rapport(dossier):
 
 
 def lister(donnees):
-    """Tous les rapports (<données>/<client>/<rapport>), lisibles ou non ; les noms commençant par « . » sont ignorés."""
+    """Tous les rapports (<données>/<client>/<rapport>), lisibles ou non ; les noms commençant par « . » sont ignorés.
+    Un dossier dont aucun sous-dossier n'a de rapport.json ni d'analyse.json n'est pas un client : il n'est pas listé."""
     entrees = []
     try:
         clients = sorted(p for p in Path(donnees).iterdir()
@@ -316,6 +428,8 @@ def lister(donnees):
         try:
             rapports = sorted(p for p in c.iterdir() if p.is_dir() and not p.name.startswith("."))
         except OSError:
+            continue
+        if not any((r / nom).exists() for r in rapports for nom in ("rapport.json", "analyse.json")):
             continue
         entrees.extend(lire_rapport(r) for r in rapports)
     return entrees
