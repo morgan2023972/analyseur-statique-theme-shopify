@@ -1,0 +1,31 @@
+{
+  "source": "scanner-boutique 974a31e, src/scanner_boutique/catalogue.py",
+  "traceurs": [
+    "Contentsquare",
+    "Google Ads",
+    "Google Analytics",
+    "Google Tag Manager",
+    "Klaviyo",
+    "Meta Pixel",
+    "Microsoft Ads",
+    "Microsoft Clarity",
+    "TikTok Pixel",
+    "tiers non identifié"
+  ],
+  "cmp": [
+    "Cookiebot",
+    "Didomi",
+    "OneTrust",
+    "Pandectes",
+    "Usercentrics",
+    "iubenda"
+  ],
+  "bibliotheques": [
+    "Google Fonts",
+    "Google Hosted Libraries",
+    "cdnjs",
+    "jQuery",
+    "jsDelivr",
+    "unpkg"
+  ]
+}
