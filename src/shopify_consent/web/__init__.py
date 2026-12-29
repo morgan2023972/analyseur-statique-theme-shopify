@@ -1,6 +1,8 @@
-"""Interface web locale de shopify-consent : lancer une analyse, stocker les rapports, les relire.
+"""Interface web locale de shopify-consent : lancer un diagnostic (thème, visite de la boutique), stocker les rapports,
+les relire.
 
-Lancement : python -m shopify_consent.web [--donnees <dossier>] [--fiches <dossier>] [--port <n>] [--sans-navigateur]
+Lancement : python -m shopify_consent.web [--donnees <dossier>] [--fiches <dossier>] [--scanner <commande>] [--port <n>]
+            [--sans-navigateur]
 """
 import argparse
 import os
@@ -9,6 +11,7 @@ import tomllib
 import webbrowser
 from pathlib import Path
 
+from .scanner import COMMANDE
 from .serveur import creer_serveur
 
 PORT_DEFAUT = 8765
@@ -51,6 +54,8 @@ def main(argv=None):
     ap.add_argument("--fiches", metavar="DOSSIER",
                     help="dossier des fiches de correction (défaut : <dossier de données>/fiches, jamais créé) ; "
                          "comme les données, il doit rester hors du dossier de l'outil")
+    ap.add_argument("--scanner", metavar="COMMANDE", default=COMMANDE,
+                    help="commande qui lance le scanner de boutique, installé à part (défaut : %(default)s)")
     ap.add_argument("--port", type=int, default=PORT_DEFAUT, help="port local (défaut : %(default)s ; 0 : au hasard)")
     ap.add_argument("--sans-navigateur", action="store_true", help="n'ouvre pas le navigateur")
     args = ap.parse_args(argv)
@@ -71,7 +76,7 @@ def main(argv=None):
         print(f"erreur : dossier de données inutilisable : {donnees} ({e.strerror or e})", file=sys.stderr)
         return 2
     try:
-        srv = creer_serveur(donnees, args.port, fiches=args.fiches)
+        srv = creer_serveur(donnees, args.port, fiches=args.fiches, scanner=args.scanner)
     except OSError as e:
         print(f"erreur : le port {args.port} est indisponible ({e.strerror or e}) ; "
               f"choisissez-en un autre avec --port <n>", file=sys.stderr)

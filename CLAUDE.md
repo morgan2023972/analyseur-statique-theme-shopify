@@ -7,12 +7,12 @@ Analyseur statique de thème Shopify : signale les scripts tiers chargés sans c
 - Tests : `python -m pytest -v`
 - Lancement sans installation : `PYTHONPATH=src python -m shopify_consent <dossier_thème> [--json]`
 - Lancement installé : `pip install .` puis `shopify-consent <dossier_thème> [--json]`
-- Interface web locale (V2.7) : `PYTHONPATH=src python -m shopify_consent.web [--donnees <dossier>] [--port <n>] [--sans-navigateur]`
+- Interface web locale (V2.7) : `PYTHONPATH=src python -m shopify_consent.web [--donnees <dossier>] [--scanner <commande>] [--port <n>] [--sans-navigateur]`
 
 ## Contraintes techniques
 
 - Python 3.11+, bibliothèque standard uniquement ; pytest en dépendance de dev.
-- Aucun accès réseau dans l'outil, aucune exécution de JS.
+- L'analyse du thème se fait sans accès réseau et sans exécuter de JS. Le réseau ne sert qu'au scanner de boutique, programme externe que l'interface web lance à la demande explicite de l'utilisateur, jamais importé.
 - Sortie déterministe.
 
 ## Codes de sortie
