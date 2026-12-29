@@ -1,4 +1,5 @@
-"""Apps actives en app embed, lues dans config/settings_data.json (lecture statique, aucune exécution)."""
+"""Apps lues dans les JSON du thème : app embeds actives et apps en bloc de section (lecture statique, aucune
+exécution). Shopify accepte dans ces fichiers les commentaires et les virgules finales : ils sont tolérés ici."""
 import json
 import re
 from pathlib import Path
@@ -6,7 +7,8 @@ from pathlib import Path
 from .model import Unanalyzed
 
 FICHIER = "config/settings_data.json"
-ENTETE_RE = re.compile(r"\A\s*/\*.*?\*/", re.S)  # commentaire ajouté par Shopify en tête du fichier
+# Dans l'ordre : chaîne, commentaire fermé (// ou /* */), blancs, tout autre caractère.
+JETON_RE = re.compile(r'(?P<chaine>"[^"\\]*(?:\\.[^"\\]*)*")|(?P<commentaire>//[^\r\n]*|/\*.*?\*/)|(?P<blanc>\s+)|.', re.S)
 APP_RE = re.compile(r"\Ashopify://apps/([^/]+)/blocks/")
 MOTS_CMP = ("cookie", "gdpr", "consent", "privacy")
 
@@ -34,22 +36,43 @@ def _blocs(data):
     return list(blocs.values())
 
 
+def _json_strict(texte):
+    """Remplace par des espaces les commentaires et les virgules finales, hors chaînes. La longueur et les fins de ligne
+    ne changent pas : les positions données par json.loads sont celles du fichier. Un commentaire non fermé lève
+    JSONDecodeError ; tout autre défaut (deux virgules, virgule sans valeur) est laissé à json.loads."""
+    morceaux = []
+    precedent = ""  # dernier jeton utile (ni blanc ni commentaire)
+    virgule = None  # rang de la virgule qui suit une valeur, tant qu'aucun autre jeton utile n'est venu
+    for m in JETON_RE.finditer(texte):
+        jeton = m.group()
+        if m.lastgroup == "commentaire":
+            morceaux.append(re.sub(r"[^\r\n]", " ", jeton))
+            continue
+        morceaux.append(jeton)
+        if m.lastgroup == "blanc":
+            continue
+        if texte.startswith("/*", m.start()):
+            raise json.JSONDecodeError("commentaire non fermé", texte, m.start())
+        if jeton == '"':  # chaîne non fermée : json.loads la refuse, la suite n'a plus de sens
+            morceaux.append(texte[m.end():])
+            break
+        if jeton in ("}", "]") and virgule is not None:
+            morceaux[virgule] = " "
+        virgule = len(morceaux) - 1 if jeton == "," and precedent not in ("", "{", "[", ",", ":") else None
+        precedent = jeton
+    return "".join(morceaux)
+
+
 def apps_actives(root):
     """Retourne (handles des apps actives, triés et sans doublon ; Unanalyzed ou None)."""
     chemin = Path(root) / "config" / "settings_data.json"
     if not chemin.is_file():
         return [], None
+    data, erreur = _lire_json(chemin, FICHIER)
+    if erreur is not None:
+        return [], erreur
     try:
-        texte = chemin.read_bytes().decode("utf-8")
-    except UnicodeDecodeError as e:
-        return [], Unanalyzed(FICHIER, f"encodage invalide (UTF-8 attendu) : {e.reason} à l'octet {e.start}")
-    except OSError as e:
-        return [], Unanalyzed(FICHIER, f"lecture impossible : {e.strerror or e}")
-    texte = ENTETE_RE.sub("", texte.removeprefix("﻿"), count=1)
-    try:
-        blocs = _blocs(json.loads(texte))
-    except ValueError as e:
-        return [], Unanalyzed(FICHIER, f"JSON invalide : {e}")
+        blocs = _blocs(data)
     except StructureInattendue as e:
         return [], Unanalyzed(FICHIER, f"structure inattendue : {e}")
     handles = set()
@@ -61,16 +84,15 @@ def apps_actives(root):
 
 
 def _lire_json(chemin, nom):
-    """Lit un JSON de thème (UTF-8, BOM et commentaire de tête tolérés). Retourne (données, Unanalyzed ou None)."""
+    """Lit un JSON de thème (UTF-8 ; BOM, commentaires et virgules finales tolérés). Retourne (données, Unanalyzed ou None)."""
     try:
         texte = chemin.read_bytes().decode("utf-8")
     except UnicodeDecodeError as e:
         return None, Unanalyzed(nom, f"encodage invalide (UTF-8 attendu) : {e.reason} à l'octet {e.start}")
     except OSError as e:
         return None, Unanalyzed(nom, f"lecture impossible : {e.strerror or e}")
-    texte = ENTETE_RE.sub("", texte.removeprefix("﻿"), count=1)
     try:
-        return json.loads(texte), None
+        return json.loads(_json_strict(texte.removeprefix("﻿"))), None
     except ValueError as e:
         return None, Unanalyzed(nom, f"JSON invalide : {e}")
 
