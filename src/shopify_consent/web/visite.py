@@ -59,8 +59,7 @@ def nom_analyseur(nom, traceurs_theme):
 
 def entree(cle):
     """Entrée client (nom affiché, catégorie, description) d'un nom de l'analyseur ; repli : service non identifié."""
-    return catalogue.TRACEURS.get(cle) or catalogue.VISITE.get(cle) or \
-        catalogue.Traceur(cle, "inconnu", catalogue.TRACEURS[INCONNU].description)
+    return catalogue.entree(cle) or catalogue.Traceur(cle, "inconnu", catalogue.TRACEURS[INCONNU].description)
 
 
 def entree_client(nom_scanner, traceurs_theme=frozenset()):
@@ -264,6 +263,7 @@ class Ligne:
     revient: list = field(default_factory=list)  # cookies reposés après le refus
     pages_apres: list = field(default_factory=list)
     contacte: bool = False  # un de ses hôtes est encore contacté après le refus
+    ambigue: bool = True  # vu seulement par une balise commune à plusieurs outils (GTM et GA4 du thème)
 
     @property
     def preuves(self):
@@ -276,6 +276,21 @@ class Vue:
     inconnus: list
     autres: list  # bandeaux et bibliothèques
     cookies: list  # (nom, domaine, outil, avant, après)
+    scan: dict
+
+    @property
+    def constats(self):
+        return {c["code"] for c in self.scan["constats"]}
+
+
+def du_rapport(en):
+    """(Vue, None), (None, « clé » en cause) si la visite est illisible, (None, None) s'il n'y en a pas."""
+    if en.dynamique is None:
+        return None, None
+    try:
+        return construire(lire(en.scan), en.analyse), None
+    except FormeInattendue as e:
+        return None, str(e)
 
 
 def _ajouter(liste, valeurs):
@@ -316,8 +331,11 @@ def construire(scan, analyse=None):
 
     def lignes_de(t):
         genre = "autre" if t["categorie"] != "tiers" else "inconnu" if t["traceur"] == INCONNU else "tiers"
-        for cle in _cles(t, traceurs_theme):
-            yield groupes[genre].setdefault(cle, Ligne(cle, _nom(cle, t), theme=lieux.get(cle, [])))
+        cles = _cles(t, traceurs_theme)
+        for cle in cles:
+            l = groupes[genre].setdefault(cle, Ligne(cle, _nom(cle, t), theme=lieux.get(cle, [])))
+            l.ambigue = l.ambigue and len(cles) > 1
+            yield l
 
     cookies = {}
 
@@ -353,7 +371,7 @@ def construire(scan, analyse=None):
         return sorted(groupe.values(), key=lambda l: (l.nom.casefold(), l.cle))
 
     return Vue(tri(groupes["tiers"]), tri(groupes["inconnu"]), tri(groupes["autre"]),
-               [(n, d, *v) for (n, d), v in sorted(cookies.items())])
+               [(n, d, *v) for (n, d), v in sorted(cookies.items())], scan)
 
 
 def libelle_pages(roles, scan):

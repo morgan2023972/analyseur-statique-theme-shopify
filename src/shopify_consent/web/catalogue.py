@@ -107,6 +107,39 @@ VISITE = {
     "Google Fonts": Traceur("Google Fonts", "technique", "Polices de caractères hébergées par Google."),
 }
 
+
+def entree(nom):
+    """Entrée d'un nom, que l'analyseur ou seul le scanner sache le donner ; None s'il est inconnu."""
+    return TRACEURS.get(nom) or VISITE.get(nom)
+
+
+# Constats sur le bandeau faits pendant la visite : une ligne à part, annotée comme un outil.
+Constat = namedtuple("Constat", "nom description pourquoi que_faire verdict priorite")
+CONSTATS_BANDEAU = {
+    "aucun_bandeau": Constat(
+        "Bandeau cookies absent",
+        "Pendant la visite, aucun bandeau ne s'est affiché, alors que des services extérieurs étaient contactés.",
+        "Sans bandeau, le visiteur ne peut ni accepter ni refuser : son accord n'est jamais recueilli. La loi (RGPD et "
+        "directive ePrivacy, appliquées en France par la CNIL) impose de le demander **avant** tout suivi.",
+        "Votre boutique doit demander l'accord du visiteur avant tout suivi, et lui permettre de refuser aussi facilement "
+        "que d'accepter.",
+        "a_corriger", "haute"),
+    "refus_ignore": Constat(
+        "Refus du visiteur non respecté",
+        "Pendant la visite, des cookies de suivi sont revenus après un refus.",
+        "Le visiteur a dit non et le suivi continue quand même. C'est un manquement visible, que n'importe quel visiteur "
+        "peut constater.",
+        "Après un refus, aucun outil soumis à l'accord du visiteur ne doit déposer de cookies.",
+        "a_corriger", "haute"),
+    "sans_refus": Constat(
+        "Refus absent du premier écran du bandeau",
+        "Pendant la visite, aucun choix de refus n'a été trouvé sur le premier écran du bandeau.",
+        "La CNIL demande que refuser soit aussi simple qu'accepter. Si le visiteur doit ouvrir un second écran pour refuser, "
+        "son accord peut être jugé non valable.",
+        "Le premier écran du bandeau doit permettre de refuser aussi facilement que d'accepter.",
+        "a_confirmer", "moyenne"),
+}
+
 SITUATIONS = {
     "avant": "Se déclenche avant le consentement",
     "confirmer": "Probablement bloqué par votre bandeau, à confirmer",
@@ -122,6 +155,53 @@ PROCHAINE_ETAPE = ("Ces corrections demandent d'intervenir dans le code de votre
 PORTEE = ("Ce diagnostic porte sur le code de votre thème Shopify. Il ne couvre pas les applications installées hors du "
           "thème, les pixels ajoutés dans l'espace “Événements clients”, ni le fonctionnement réel du bandeau sur la "
           "boutique en ligne. Il ne constitue pas un avis juridique.")
+
+# ---------- version client d'un rapport qui a une visite ----------
+
+RESUME_VISITE_ZERO = "Pendant la visite de votre boutique, aucun outil de suivi ne s'est déclenché avant l'accord du visiteur."
+RESUME_VISITE_UN = ("Pendant la visite de votre boutique, **{n} outil** s'est déclenché avant que le visiteur ait donné son "
+                    "accord.")
+RESUME_VISITE_PLUSIEURS = ("Pendant la visite de votre boutique, **{n} outils** se sont déclenchés avant que le visiteur ait "
+                           "donné son accord.")
+RESUME_VISITE_SANS_RELEVE = "Les outils de suivi n'ont pas pu être relevés pendant la visite de votre boutique."
+RESTE_THEME_UN = "Le code de votre thème contient aussi **{n} outil** qui n'attend pas cet accord."
+RESTE_THEME_PLUSIEURS = "Le code de votre thème contient aussi **{n} outils** qui n'attendent pas cet accord."
+RESTE_MANUEL_UN = "S'y ajoute **{n} outil** constaté manuellement."
+RESTE_MANUEL_PLUSIEURS = "S'y ajoutent **{n} outils** constatés manuellement."
+
+REFUS_RESPECTE = "Après un refus, aucun outil de suivi ne se déclenche : le refus est respecté."
+REFUS_IGNORE_UN = "Après un refus, **{n} outil** dépose encore des cookies : le refus n'est pas respecté."
+REFUS_IGNORE_PLUSIEURS = "Après un refus, **{n} outils** déposent encore des cookies : le refus n'est pas respecté."
+REFUS_CONTACT_UN = "Après un refus, aucun cookie de suivi ne revient, mais **{n} outil** reste contacté : à vérifier."
+REFUS_CONTACT_PLUSIEURS = ("Après un refus, aucun cookie de suivi ne revient, mais **{n} outils** restent contactés : à "
+                           "vérifier.")
+REFUS_AUCUN_BANDEAU = "Aucun bandeau ne s'affiche : le visiteur ne peut ni accepter ni refuser."
+REFUS_ABSENT = "Le bandeau ne permet pas de refuser dès le premier écran : le refus n'a pas pu être testé."
+REFUS_NON_TESTE = "Le refus n'a pas pu être testé pendant cette visite."
+
+INCOMPLET_UN = "{n} fichier de votre thème n'a pas pu être lu : ce diagnostic ne le couvre pas."
+INCOMPLET_PLUSIEURS = "{n} fichiers de votre thème n'ont pas pu être lus : ce diagnostic ne les couvre pas."
+
+PORTEE_THEME_ET_VISITE = ("Ce diagnostic porte sur le code de votre thème Shopify et sur une visite de votre boutique en "
+                          "ligne.")
+PORTEE_VISITE_SEULE = ("Ce diagnostic porte uniquement sur une visite de votre boutique en ligne : le code de votre thème n'a "
+                       "pas été analysé.")
+PORTEE_PAGES = ("Le diagnostic visite la page d'accueil, une collection, une fiche produit et le panier vide, sans rien "
+                "ajouter au panier ni passer commande. Les traceurs qui ne se déclenchent qu'au paiement, après un ajout au "
+                "panier, dans le compte client ou sur d'autres pages ne sont pas couverts.")  # PD1 (V3.1d), mot pour mot
+PORTEE_PAGES_MANQUANTES = "Pages non visitées cette fois : {pages}."
+PORTEE_PIXELS = ("Les applications et les pixels installés dans Shopify qui ne se sont pas déclenchés pendant la visite ne "
+                 "sont pas couverts non plus.")
+PORTEE_JURIDIQUE = "Il ne constitue pas un avis juridique."
+PORTEE_SANS_VISITE = {  # raison de visite-impossible.json -> phrase ajoutée à PORTEE
+    r: "La visite de la boutique en ligne n'a pas pu se faire : " + texte for r, texte in {
+        "protegee": "la boutique est protégée par un mot de passe.",
+        "injoignable": "la boutique n'a pas répondu.",
+        "anti_robot": "la boutique a refusé l'accès à notre outil de visite.",
+        "delai": "la boutique a mis trop de temps à répondre.",
+        "region_hors_pays": "elle n'a pas pu être vue depuis la France.",
+        "incomplete": "elle n'est pas allée au bout.",
+    }.items()}
 
 VERDICTS = ("a_corriger", "a_confirmer", "conforme", "exempte", "faux_positif")
 PRIORITES = ("haute", "moyenne", "basse")
