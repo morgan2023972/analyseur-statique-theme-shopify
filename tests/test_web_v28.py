@@ -33,34 +33,36 @@ INVITE = "Choisissez le dossier qui contient layout, sections et snippets."
 
 CATEGORIES_ATTENDUES = {
     "publicite": ("Publicité et ciblage",
-                  "Cet outil dépose des cookies ou collecte des données de navigation pour mesurer ou cibler vos publicités. "
+                  "Ce type d'outil dépose des cookies ou collecte des données de navigation pour mesurer ou cibler vos "
+                  "publicités. "
                   "La loi (RGPD et directive ePrivacy, appliquées en France par la CNIL) impose d'obtenir l'accord du "
-                  "visiteur **avant** qu'il se déclenche.",
-                  "Cet outil doit attendre que le visiteur ait cliqué sur « Accepter » dans votre bandeau cookies."),
+                  "visiteur avant qu'il se déclenche.",
+                  "Ce type d'outil doit ==attendre que le visiteur ait cliqué sur « Accepter »== dans votre bandeau "
+                  "cookies."),
     "audience": ("Mesure d'audience",
-                 "Cet outil mesure la fréquentation de votre boutique. Seuls certains outils, configurés de façon très "
+                 "Ce type d'outil mesure la fréquentation de votre boutique. Seuls certains outils, configurés de façon très "
                  "stricte, peuvent se passer de consentement ; ce n'est en général pas le cas de celui-ci.",
-                 "Cet outil doit attendre l'accord du visiteur, ou être remplacé par une solution de mesure qui en est "
+                 "Il doit ==attendre l'accord du visiteur==, ou être remplacé par une solution de mesure qui en est "
                  "dispensée."),
     "sessions": ("Enregistrement de sessions",
-                 "Cet outil enregistre ce que fait le visiteur sur la page (clics, défilement, parfois saisies). C'est une "
+                 "Ce type d'outil enregistre ce que fait le visiteur sur la page (clics, défilement, parfois saisies). C'est une "
                  "collecte poussée qui exige le consentement préalable.",
-                 "Cet outil doit attendre l'accord du visiteur, et ses réglages de confidentialité doivent être vérifiés."),
+                 "Il doit ==attendre l'accord du visiteur==, et ses réglages de confidentialité doivent être vérifiés."),
     "emailing": ("Marketing par e-mail",
-                 "Cet outil suit la navigation pour personnaliser vos e-mails et vos relances. Ce suivi demande le "
+                 "Ce type d'outil suit la navigation pour personnaliser vos e-mails et vos relances. Ce suivi demande le "
                  "consentement préalable.",
-                 "Le suivi de navigation doit attendre l'accord du visiteur ; vos inscriptions à la newsletter ne sont pas "
+                 "Le suivi de navigation doit ==attendre l'accord du visiteur== ; vos inscriptions à la newsletter ne sont pas "
                  "concernées."),
     "balises": ("Gestionnaire de balises",
-                "Cet outil sert à charger d'autres outils (statistiques, publicité). Il n'est pas un traceur en soi, mais "
+                "Ce type d'outil sert à charger d'autres outils (statistiques, publicité). Il n'est pas un traceur en soi, mais "
                 "tout ce qu'il charge part sans attendre le consentement s'il n'est pas configuré pour l'attendre.",
-                "Le gestionnaire et les outils qu'il contient doivent attendre l'accord du visiteur ; son contenu doit être "
+                "Le gestionnaire et les outils qu'il contient doivent ==attendre l'accord du visiteur== ; son contenu doit être "
                 "vérifié."),
-    "inconnu": ("Outil tiers non identifié",
-                "Votre boutique charge un service extérieur que l'outil ne sait pas nommer. Il peut s'agir d'un service "
-                "nécessaire (paiement, sécurité) ou d'un traceur.",
-                "Ce service doit être identifié : selon son rôle, il devra attendre l'accord du visiteur ou pourra être "
-                "conservé tel quel."),
+    "inconnu": ("Services à identifier",
+                "Votre boutique contacte des services extérieurs que mon outil ne sait pas nommer. Il peut s'agir de services "
+                "nécessaires (paiement, sécurité) ou de traceurs.",
+                "Chaque service doit ==être identifié== : selon son rôle, il devra attendre l'accord du visiteur ou pourra "
+                "être conservé tel quel."),
     "technique": ("Bibliothèque technique",
                   "Fichier de code courant hébergé sur un serveur public (par exemple jQuery). Ce n'est pas un traceur.",
                   "Rien d'obligatoire. (Annexe du rapport.)"),
@@ -106,14 +108,13 @@ SITUATIONS_ATTENDUES = {
     "attend": "Attend le consentement",
     "clic": "Se lance seulement quand le visiteur clique",
 }
-RESUME_UN = "Sur votre thème, **{n} outil** se déclenche avant que le visiteur ait donné son accord."
-RESUME_PLUSIEURS = "Sur votre thème, **{n} outils** se déclenchent avant que le visiteur ait donné son accord."
+RESUME_UN = "1 outil de suivi est prévu pour se déclencher avant l'accord du visiteur."
+RESUME_PLUSIEURS = "{n} outils de suivi sont prévus pour se déclencher avant l'accord du visiteur."
 RESUME_ZERO = "Aucun outil de suivi ne se déclenche avant l'accord du visiteur dans le code de votre thème."
-PROCHAINE_ETAPE = ("Ces corrections demandent d'intervenir dans le code de votre thème et dans vos réglages. Je peux les "
-                   "prendre en charge et vérifier ensuite qu'elles fonctionnent : contactez-moi pour un devis.")
-PORTEE = ("Ce diagnostic porte sur le code de votre thème Shopify. Il ne couvre pas les applications installées hors du "
-          "thème, les pixels ajoutés dans l'espace “Événements clients”, ni le fonctionnement réel du bandeau sur la "
-          "boutique en ligne. Il ne constitue pas un avis juridique.")
+PROCHAINE_ETAPE = "Pour en parler ou demander un devis, répondez à l'e-mail qui accompagne ce rapport."
+LIMITES_THEME = ("Les applications et les pixels installés dans Shopify, hors du thème, ne sont pas couverts.",
+                 "Le fonctionnement réel de votre bandeau n'a pas été vérifié : il le sera pendant la visite.",
+                 "Ce diagnostic est une analyse technique. Il ne constitue pas un avis juridique.")
 
 
 # ---------- outils de test ----------
@@ -178,20 +179,39 @@ def page_technique(s, dossier):
     return r.texte
 
 
+CLASSES = "a-corriger|a-confirmer|a-identifier|deja-en-regle|annexe"
+
+
+def corps_sections(page):
+    """[(classe de section, son HTML)], dans l'ordre de la page client."""
+    return re.findall(rf'<section class="({CLASSES})">(.*?)</section>', page, re.S)
+
+
+def noms(corps):
+    return [txt(n) for n in re.findall(r'<strong class="nom">(.*?)</strong>', corps, re.S)]
+
+
 def sections(page):
     """{classe de section: [noms d'outils]} de la page client."""
-    res = {}
-    for classe, corps in re.findall(r'<section class="(a-corriger|a-confirmer|deja-en-regle|annexe)">(.*?)</section>',
-                                    page, re.S):
-        res[classe] = [txt(n) for n in re.findall(r"<h3>(.*?)</h3>", corps, re.S)]
-    return res
+    return {classe: noms(corps) for classe, corps in corps_sections(page)}
 
 
 def bloc_outil(page, nom):
-    for corps in re.findall(r'<article class="outil[^"]*">(.*?)</article>', page, re.S):
-        if txt(re.search(r"<h3>(.*?)</h3>", corps, re.S).group(1)) == nom:
-            return txt(corps)
+    """Texte de la fiche (ou de la ligne « fonctionne déjà », ou de la ligne d'annexe) qui contient l'outil."""
+    for _, corps in corps_sections(page):
+        for bloc in re.findall(r'<article class="outil[^"]*">.*?</article>|<li>.*?</li>|<p class="technique">.*?</p>', corps, re.S):
+            if nom in noms(bloc):
+                return txt(bloc)
     raise AssertionError(f"outil « {nom} » absent")
+
+
+def ligne(page, nom):
+    """{colonne: état} de la ligne d'un outil dans le tableau de sa fiche."""
+    for corps in re.findall(r"<tr>(.*?)</tr>", page, re.S):
+        if nom in noms(corps):
+            return {html.unescape(l): txt(re.sub(r"<small>", " · ", c))
+                    for l, c in re.findall(r'<td data-l="([^"]*)"[^>]*>(.*?)</td>', corps, re.S)}
+    raise AssertionError(f"ligne « {nom} » absente")
 
 
 def resume(page):
@@ -203,7 +223,7 @@ def cles_techniques(page):
 
 
 def sans(texte):
-    return texte.replace("**", "")
+    return texte.replace("**", "").replace("==", "")
 
 
 def trouvaille(traceur, url, statut="non_conditionne", condition=None, fichier="layout/theme.liquid", ligne=1):
@@ -265,10 +285,11 @@ def test_JA3_message_suivi_de_l_invitation(s, tmp_path, chemin_fn):
 def test_JB1_kamato_cinq_outils_et_annexe(s, tmp_path):
     page = page_client(s, analyser(s, kamato(tmp_path)))
     sec = sections(page)
-    assert sorted(sec["a-corriger"]) == sorted([NOM_META, "YouTube", "Vimeo", "mercadopago.com"])
+    assert sorted(sec["a-corriger"]) == sorted([NOM_META, "YouTube", "Vimeo"])
+    assert sec["a-identifier"] == ["mercadopago.com"]
     assert sorted(sec["annexe"]) == ["ajax.googleapis.com", "code.jquery.com"]
     assert "a-confirmer" not in sec and "deja-en-regle" not in sec
-    assert all("Se déclenche avant le consentement" in bloc_outil(page, n) for n in sec["a-corriger"])
+    assert all("Présent, n'attend pas l'accord" in bloc_outil(page, n) for n in sec["a-corriger"] + sec["a-identifier"])
 
 
 def test_JB1_regroupement_dans_la_vue_technique(s, tmp_path):
@@ -280,7 +301,7 @@ def test_JB1_regroupement_dans_la_vue_technique(s, tmp_path):
 def test_JB2_app_de_banniere_a_confirmer(s, tmp_path):
     page = page_client(s, analyser(s, theme_cmp_app(tmp_path / "theme")))
     assert NOM_META in sections(page)["a-confirmer"]
-    assert "Probablement bloqué par votre bandeau, à confirmer" in bloc_outil(page, NOM_META)
+    assert "Présent, déclenchement à vérifier" in bloc_outil(page, NOM_META)
 
 
 CONSENT = "window.Shopify.customerPrivacy.marketingAllowed();\n"
@@ -290,7 +311,7 @@ def test_JB3_attend_le_consentement(s, tmp_path):
     layout = "<!doctype html>\n<html>\n<head>\n<script>\n" + CONSENT + META_JS + "</script>\n</head>\n<body>\n</body>\n</html>\n"
     page = page_client(s, analyser(s, theme(tmp_path, layout)))
     assert NOM_META in sections(page)["deja-en-regle"]
-    assert "Attend le consentement" in bloc_outil(page, NOM_META)
+    assert "Présent, attend l'accord" in bloc_outil(page, NOM_META)
     assert resume(page) == RESUME_ZERO
 
 
@@ -299,7 +320,7 @@ def test_JB4_pire_cas_script_conditionne_noscript_non(s, tmp_path):
               + META_NOSCRIPT + "\n</body>\n</html>\n")
     page = page_client(s, analyser(s, theme(tmp_path, layout)))
     assert NOM_META in sections(page)["a-corriger"]
-    assert "Se déclenche avant le consentement" in bloc_outil(page, NOM_META)
+    assert "Présent, n'attend pas l'accord" in bloc_outil(page, NOM_META)
 
 
 def analyse_ordre():
@@ -317,18 +338,17 @@ def analyse_ordre():
 def test_JB5_ordre_section_priorite_nom_cle(s):
     ecrire_rapport(s.donnees, "Client", "2026-12-16_100000_x", analyse_ordre())
     dossier = s.donnees / "Client" / "2026-12-16_100000_x"
-    # alpha.com passe en priorité haute : même section et même priorité que Hotjar et Pixel Meta (nom : casse ignorée)
+    # alpha.com passe en priorité haute : devant zeta.com ; dans « À corriger », l'ordre est celui des familles
     assert annoter(s, dossier, "tiers non identifié|alpha.com", priorite="haute").status == 303
-    attendu_corriger = ["alpha.com", "Hotjar", NOM_META, "zeta.com"]
     page = page_client(s, dossier)
     sec = sections(page)
-    assert sec["a-corriger"] == attendu_corriger
+    assert sec["a-corriger"] == [NOM_META, "Hotjar"] and sec["a-identifier"] == ["alpha.com", "zeta.com"]
     assert sec["a-confirmer"] == ["Klaviyo"] and sec["deja-en-regle"] == ["Google Analytics 4"]
     assert sec["annexe"] == ["code.jquery.com"]
-    ordre_sections = [m for m in re.findall(r'<section class="(a-corriger|a-confirmer|deja-en-regle|annexe)">', page)]
-    assert ordre_sections == ["a-corriger", "a-confirmer", "deja-en-regle", "annexe"]
+    ordre_sections = [classe for classe, _ in corps_sections(page)]
+    assert ordre_sections == ["a-corriger", "a-confirmer", "a-identifier", "deja-en-regle", "annexe"]
     cles = cles_techniques(page_technique(s, dossier))
-    assert cles == ["tiers non identifié|alpha.com", "Hotjar", "Meta Pixel", "tiers non identifié|zeta.com", "Klaviyo",
+    assert cles == ["Hotjar", "Meta Pixel", "Klaviyo", "tiers non identifié|alpha.com", "tiers non identifié|zeta.com",
                     "GA4", "bibliothèque (CDN public)|code.jquery.com"]
 
 
@@ -338,32 +358,38 @@ def test_JC1_contenu_et_ordre(s, tmp_path):
     page = page_client(s, analyser(s, kamato(tmp_path), boutique="https://kamato.fr/"))
     texte = txt(page)
     attendus = [
-        "Diagnostic cookies et traceurs", "kamato.fr", "16 décembre 2026",
-        "4 outils se déclenchent avant que le visiteur ait donné son accord.",
-        "À corriger", NOM_META, "Mesure et ciblage de vos publicités Facebook et Instagram.",
-        "Se déclenche avant le consentement", "Haute", "Pourquoi c'est un risque", sans(CATEGORIES_ATTENDUES["publicite"][1]),
-        "Ce qui doit changer", CATEGORIES_ATTENDUES["publicite"][2],
-        "mercadopago.com", "Service extérieur chargé par votre boutique.", "Moyenne",
-        sans(CATEGORIES_ATTENDUES["inconnu"][1]), CATEGORIES_ATTENDUES["inconnu"][2],
+        "kamato.fr", "16 décembre 2026", "Diagnostic cookies et traceurs", RESUME_PLUSIEURS.format(n=3),
+        "Ce que j'ai examiné", "À corriger", "Publicité et ciblage", "Point 01", "Priorité haute", "[ Détection ]", NOM_META,
+        "Mesure et ciblage de vos publicités Facebook et Instagram.", "Présent, n'attend pas l'accord",
+        "[ Pourquoi c'est un risque ]", CATEGORIES_ATTENDUES["publicite"][1],
+        "[ Solution proposée ]", sans(CATEGORIES_ATTENDUES["publicite"][2]),
+        "À identifier", "Services à identifier", "Priorité moyenne", "mercadopago.com",
+        "Service extérieur chargé par votre boutique.", CATEGORIES_ATTENDUES["inconnu"][1],
+        sans(CATEGORIES_ATTENDUES["inconnu"][2]),
+        "Prochaine étape", PROCHAINE_ETAPE, "Ce que ce diagnostic ne couvre pas", *LIMITES_THEME,
         "Annexe", "ajax.googleapis.com", "Bibliothèque de code hébergée sur un serveur public.",
-        "Prochaine étape", PROCHAINE_ETAPE, PORTEE,
     ]
     pos = -1
     for a in attendus:
         i = texte.find(a, pos + 1)
         assert i > pos, f"« {a} » absent ou hors ordre"
         pos = i
-    assert "<strong>4 outils</strong>" in page  # le gras du catalogue est rendu
+    assert "<mark>attendre que le visiteur ait cliqué sur" in page  # le surligneur du catalogue est rendu
 
 
 INTERDITS = [".liquid", ".js", "layout/", "snippets/", "sections/", "assets/", "code de sortie", "conditionne",
              "non_conditionne", "noscript", "fbq(", "gtag(", "tiers non identifié", "http://", "https://", "//",
              "customerprivacy", "customer privacy", "événements clients", "consent mode", "mode consentement",
-             "data-cookieconsent", 'type="text/plain"']
+             "data-cookieconsent", 'type="text/plain"', "conseil juridique", "mise en conformité", "illégal"]
+
+
+def visible(page):
+    """La page sans sa feuille de style ni ses images intégrées, dont le base64 contient des « // » (RD2)."""
+    return re.sub(r'src="data:[^"]*"', "", re.sub(r"<style>.*?</style>", "", page, flags=re.S)).replace("\u00a0", " ")
 
 
 def verifier_sans_jargon(page, jeton):
-    page = re.sub(r'<p class="portee">.*?</p>', "", page, flags=re.S)  # la portée cite « Événements clients » (validé)
+    page = visible(page)
     bas = page.lower()
     for mot in INTERDITS:
         assert mot not in bas, mot
@@ -395,12 +421,12 @@ def test_JC2_hotes_seuls(s, tmp_path):
 def test_JC3_resume_zero(s, tmp_path):
     page = page_client(s, analyser(s, copie("e1_dawn", tmp_path / "horizon")))
     assert resume(page) == RESUME_ZERO
-    assert PORTEE in txt(page)
+    assert all(phrase in txt(page) for phrase in LIMITES_THEME)
     # V2.10 : les 8 vidéos de Dawn sont en « clic pour lire » : trois outils « Déjà en règle », aucune autre section
     assert {k: sorted(v) for k, v in sections(page).items()} == {
         "deja-en-regle": sorted(["YouTube", "Vimeo", "Vidéo YouTube ou Vimeo"])}
     for nom in ("YouTube", "Vimeo", "Vidéo YouTube ou Vimeo"):
-        assert "Se lance seulement quand le visiteur clique" in bloc_outil(page, nom)
+        assert "Se lance au clic du visiteur" in bloc_outil(page, nom)
 
 
 def test_JC4_texte_saisi_echappe(s, tmp_path):
@@ -443,10 +469,10 @@ def test_JD1_exempte_avec_texte(s, tmp_path):
     assert (dossier / "annotations.json").is_file()
     page = page_client(s, dossier)
     sec = sections(page)
-    assert "mercadopago.com" in sec["deja-en-regle"] and "mercadopago.com" not in sec["a-corriger"]
+    assert "mercadopago.com" in sec["deja-en-regle"] and "a-identifier" not in sec
     bloc = bloc_outil(page, "mercadopago.com")
     assert texte in bloc and EXEMPTE_MENTION in bloc
-    assert resume(page) == "Sur votre thème, 3 outils se déclenchent avant que le visiteur ait donné son accord."
+    assert resume(page) == RESUME_PLUSIEURS.format(n=3)
 
 
 def test_JD2_faux_positif(s, tmp_path):
@@ -454,7 +480,7 @@ def test_JD2_faux_positif(s, tmp_path):
     assert annoter(s, dossier, K_VIMEO, verdict="faux_positif").status == 303
     page = page_client(s, dossier)
     assert "Vimeo" not in [n for noms in sections(page).values() for n in noms]  # le texte de YouTube cite « Vimeo »
-    assert resume(page).startswith("Sur votre thème, 3 outils")
+    assert resume(page) == RESUME_PLUSIEURS.format(n=2)
     technique = page_technique(s, dossier)
     barres = re.findall(r'<section class="outil[^"]*\bbarre\b[^"]*" data-cle="([^"]*)"', technique)
     assert [html.unescape(k) for k in barres] == [K_VIMEO]
@@ -550,7 +576,7 @@ def test_JD8_format_et_valeurs_modifiees_seulement(s, tmp_path):
 def test_JD8_formulaire_envoye_tel_quel_ne_stocke_rien(s, tmp_path):
     dossier = analyser(s, kamato(tmp_path))
     cat = CATEGORIES_ATTENDUES["inconnu"]
-    r = annoter(s, dossier, K_MP, verdict="a_corriger", priorite="moyenne", nom="mercadopago.com",
+    r = annoter(s, dossier, K_MP, verdict="a_identifier", priorite="moyenne", nom="mercadopago.com",
                 pourquoi=cat[1], que_faire=cat[2], note_interne="")
     assert r.status == 303
     assert annotations(dossier)["outils"] == {}
@@ -588,8 +614,8 @@ def test_JD_rapport_conclusion_realise_par_prochaine_etape(s, tmp_path):
     dossier = analyser(s, kamato(tmp_path))
     annoter(s, dossier, "rapport", conclusion="Trois points à traiter.", realise_par="Yann Morgan", prochaine_etape="Appelez-moi.")
     texte = txt(page_client(s, dossier))
-    assert texte.index("Diagnostic cookies et traceurs") < texte.index("Réalisé par Yann Morgan") < texte.index("kamato.fr")
-    assert texte.index("Sur votre thème") < texte.index("Trois points à traiter.") < texte.index("À corriger")
+    assert texte.index("kamato.fr") < texte.index("sont prévus pour se déclencher") < texte.index("Trois points à traiter.")
+    assert texte.index("Trois points à traiter.") < texte.index("Réalisé par Yann Morgan") < texte.index("À corriger")
     assert "Appelez-moi." in texte and PROCHAINE_ETAPE not in texte
 
 
@@ -597,7 +623,7 @@ def test_JD_texte_et_nom_personnalises(s, tmp_path):
     dossier = analyser(s, kamato(tmp_path))
     annoter(s, dossier, K_META, nom="Pixel publicitaire", que_faire="Texte de correction à moi.", priorite="basse")
     bloc = bloc_outil(page_client(s, dossier), "Pixel publicitaire")
-    assert "Texte de correction à moi." in bloc and "Basse" in bloc
+    assert "Texte de correction à moi." in bloc and "Priorité basse" in bloc
 
 
 def test_JD_routes_protegees(s, tmp_path):
@@ -639,9 +665,9 @@ def test_JE1_outil_manuel(s, tmp_path):
     page = page_client(s, dossier)
     assert "Pixel LinkedIn" in sections(page)["a-corriger"]
     bloc = bloc_outil(page, "Pixel LinkedIn")
-    assert sans(CATEGORIES_ATTENDUES["publicite"][1]) in bloc and CATEGORIES_ATTENDUES["publicite"][2] in bloc
+    assert CATEGORIES_ATTENDUES["publicite"][1] in bloc and sans(CATEGORIES_ATTENDUES["publicite"][2]) in bloc
     assert "constaté manuellement" in bloc and "NOTE-MANUELLE-ABC" not in page
-    assert resume(page).startswith("Sur votre thème, 5 outils")
+    assert resume(page) == RESUME_PLUSIEURS.format(n=4)
     assert "Pixel LinkedIn" in page_technique(s, dossier)
 
 
@@ -695,8 +721,9 @@ def test_JF1_export_autonome(s, tmp_path):
     assert b"\r" not in contenu
     exporte = contenu.decode("utf-8")
     assert "<nav" not in exporte and "jeton" not in exporte.lower() and s.jeton not in exporte
-    assert not re.search(r"(?:src|href|action)\s*=", exporte, re.I) and "url(" not in exporte.lower()
-    assert "http://" not in exporte and "https://" not in exporte and "//" not in exporte
+    assert not re.search(r"(?:href|action)\s*=", exporte, re.I)
+    assert all(v.startswith("data:") for v in re.findall(r'src="([^"]*)"|url\(([^)]*)\)', exporte) for v in v if v)
+    assert "http://" not in exporte and "https://" not in exporte and "//" not in visible(exporte)
     assert "<style" in exporte and "Diagnostic cookies et traceurs" in exporte
     assert rapport_main(exporte) == rapport_main(page_client(s, dossier))
     technique = page_technique(s, dossier)
@@ -717,8 +744,8 @@ def test_JF2_export_fige_et_nouveaux_fichiers(s, tmp_path):
     assert sorted(p.name for p in (dossier / "exports").iterdir()) == ["client-2026-12-16_100000-2.html",
                                                                        "client-2026-12-16_100000.html"]
     assert premier.read_bytes() == avant
-    assert "<h3>Vimeo</h3>" in avant.decode("utf-8")
-    assert "<h3>Vimeo</h3>" not in (dossier / "exports" / "client-2026-12-16_100000-2.html").read_text(encoding="utf-8")
+    assert '<strong class="nom">Vimeo</strong>' in avant.decode("utf-8")
+    assert '<strong class="nom">Vimeo</strong>' not in (dossier / "exports" / "client-2026-12-16_100000-2.html").read_text(encoding="utf-8")
     s.horloge["t"] += timedelta(seconds=5)
     post_form(s, dossier, "exporter")
     assert (dossier / "exports" / "client-2026-12-16_100005.html").is_file()
@@ -773,9 +800,7 @@ def test_JG2_textes_du_catalogue_a_l_identique():
         t = catalogue.TRACEURS[cle]
         assert (t.nom, t.categorie, t.description) == (nom, categorie, description), cle
     assert dict(catalogue.SITUATIONS) == SITUATIONS_ATTENDUES
-    assert (catalogue.RESUME_UN, catalogue.RESUME_PLUSIEURS, catalogue.RESUME_ZERO) == (RESUME_UN, RESUME_PLUSIEURS,
-                                                                                        RESUME_ZERO)
-    assert (catalogue.PROCHAINE_ETAPE, catalogue.PORTEE) == (PROCHAINE_ETAPE, PORTEE)
+    assert catalogue.RESUME_ZERO == RESUME_ZERO
 
 
 def test_JG4_readme():

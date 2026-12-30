@@ -1,14 +1,22 @@
 {
-  "source": "scanner-boutique 974a31e, src/scanner_boutique/catalogue.py",
+  "source": "scanner-boutique cefc0a5, src/scanner_boutique/catalogue.py",
   "traceurs": [
     "Contentsquare",
+    "Criteo OneTag",
     "Google Ads",
     "Google Analytics",
     "Google Tag Manager",
+    "Hotjar",
     "Klaviyo",
     "Meta Pixel",
     "Microsoft Ads",
     "Microsoft Clarity",
+    "Pinterest",
+    "Reddit Pixel",
+    "Shopify (marketing)",
+    "Shopify (statistiques)",
+    "Snapchat Pixel",
+    "Taboola Pixel",
     "TikTok Pixel",
     "tiers non identifié"
   ],
