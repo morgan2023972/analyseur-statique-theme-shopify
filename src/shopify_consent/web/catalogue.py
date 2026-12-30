@@ -2,7 +2,7 @@
 description d'une ligne), situations et phrases générales. Textes validés : ne pas les reformuler.
 
 Chaque traceur que l'outil peut nommer (detect.SIGNATURES, tracker_for_url, model) a une entrée dans TRACEURS : un test
-(JG1) échoue sinon. `**mot**` s'affiche en gras dans la version client.
+(JG1) échoue sinon. Dans la version client, `==mot==` est surligné et `**mot**` est en gras.
 """
 from collections import namedtuple
 
@@ -12,37 +12,37 @@ Traceur = namedtuple("Traceur", "nom categorie description")
 CATEGORIES = {
     "publicite": Categorie(
         "Publicité et ciblage",
-        "Cet outil dépose des cookies ou collecte des données de navigation pour mesurer ou cibler vos publicités. "
+        "Ce type d'outil dépose des cookies ou collecte des données de navigation pour mesurer ou cibler vos publicités. "
         "La loi (RGPD et directive ePrivacy, appliquées en France par la CNIL) impose d'obtenir l'accord du visiteur "
-        "**avant** qu'il se déclenche.",
-        "Cet outil doit attendre que le visiteur ait cliqué sur « Accepter » dans votre bandeau cookies."),
+        "avant qu'il se déclenche.",
+        "Ce type d'outil doit ==attendre que le visiteur ait cliqué sur « Accepter »== dans votre bandeau cookies."),
     "audience": Categorie(
         "Mesure d'audience",
-        "Cet outil mesure la fréquentation de votre boutique. Seuls certains outils, configurés de façon très stricte, "
-        "peuvent se passer de consentement ; ce n'est en général pas le cas de celui-ci.",
-        "Cet outil doit attendre l'accord du visiteur, ou être remplacé par une solution de mesure qui en est dispensée."),
+        "Ce type d'outil mesure la fréquentation de votre boutique. Seuls certains outils, configurés de façon très "
+        "stricte, peuvent se passer de consentement ; ce n'est en général pas le cas de celui-ci.",
+        "Il doit ==attendre l'accord du visiteur==, ou être remplacé par une solution de mesure qui en est dispensée."),
     "sessions": Categorie(
         "Enregistrement de sessions",
-        "Cet outil enregistre ce que fait le visiteur sur la page (clics, défilement, parfois saisies). C'est une "
+        "Ce type d'outil enregistre ce que fait le visiteur sur la page (clics, défilement, parfois saisies). C'est une "
         "collecte poussée qui exige le consentement préalable.",
-        "Cet outil doit attendre l'accord du visiteur, et ses réglages de confidentialité doivent être vérifiés."),
+        "Il doit ==attendre l'accord du visiteur==, et ses réglages de confidentialité doivent être vérifiés."),
     "emailing": Categorie(
         "Marketing par e-mail",
-        "Cet outil suit la navigation pour personnaliser vos e-mails et vos relances. Ce suivi demande le consentement "
-        "préalable.",
-        "Le suivi de navigation doit attendre l'accord du visiteur ; vos inscriptions à la newsletter ne sont pas "
+        "Ce type d'outil suit la navigation pour personnaliser vos e-mails et vos relances. Ce suivi demande le "
+        "consentement préalable.",
+        "Le suivi de navigation doit ==attendre l'accord du visiteur== ; vos inscriptions à la newsletter ne sont pas "
         "concernées."),
     "balises": Categorie(
         "Gestionnaire de balises",
-        "Cet outil sert à charger d'autres outils (statistiques, publicité). Il n'est pas un traceur en soi, mais tout "
-        "ce qu'il charge part sans attendre le consentement s'il n'est pas configuré pour l'attendre.",
-        "Le gestionnaire et les outils qu'il contient doivent attendre l'accord du visiteur ; son contenu doit être "
+        "Ce type d'outil sert à charger d'autres outils (statistiques, publicité). Il n'est pas un traceur en soi, mais "
+        "tout ce qu'il charge part sans attendre le consentement s'il n'est pas configuré pour l'attendre.",
+        "Le gestionnaire et les outils qu'il contient doivent ==attendre l'accord du visiteur== ; son contenu doit être "
         "vérifié."),
     "inconnu": Categorie(
-        "Outil tiers non identifié",
-        "Votre boutique charge un service extérieur que l'outil ne sait pas nommer. Il peut s'agir d'un service "
-        "nécessaire (paiement, sécurité) ou d'un traceur.",
-        "Ce service doit être identifié : selon son rôle, il devra attendre l'accord du visiteur ou pourra être "
+        "Services à identifier",
+        "Votre boutique contacte des services extérieurs que mon outil ne sait pas nommer. Il peut s'agir de services "
+        "nécessaires (paiement, sécurité) ou de traceurs.",
+        "Chaque service doit ==être identifié== : selon son rôle, il devra attendre l'accord du visiteur ou pourra être "
         "conservé tel quel."),
     "technique": Categorie(
         "Bibliothèque technique",
@@ -98,8 +98,12 @@ TRACEURS = {
                                                 "Lecteur vidéo YouTube ou Vimeo intégré à vos pages."),
 }
 
-# Services que seul le scanner de boutique sait nommer (visite) : outils de bandeau et bibliothèques publiques.
+# Services que seul le scanner de boutique sait nommer (visite) : cookies de Shopify, outils de bandeau, bibliothèques.
 VISITE = {
+    "Shopify (statistiques)": Traceur("Shopify (statistiques)", "audience",
+                                      "Cookies de Shopify qui mesurent les visites de votre boutique."),
+    "Shopify (marketing)": Traceur("Shopify (marketing)", "publicite",
+                                   "Cookies de Shopify qui attribuent les ventes à vos publicités et campagnes."),
     **{nom: Traceur(nom, "bandeau", "Votre outil de bandeau cookies.")
        for nom in ("Didomi", "Usercentrics", "iubenda", "Pandectes")},
     **{nom: Traceur(nom, "technique", "Bibliothèque de code hébergée sur un serveur public.")
@@ -118,24 +122,18 @@ Constat = namedtuple("Constat", "nom description pourquoi que_faire verdict prio
 CONSTATS_BANDEAU = {
     "aucun_bandeau": Constat(
         "Bandeau cookies absent",
-        "Pendant la visite, aucun bandeau ne s'est affiché, alors que des services extérieurs étaient contactés.",
+        "Pendant la visite, aucun bandeau ne s'est affiché, alors que des outils de suivi ou des services "
+        "extérieurs étaient actifs.",
         "Sans bandeau, le visiteur ne peut ni accepter ni refuser : son accord n'est jamais recueilli. La loi (RGPD et "
         "directive ePrivacy, appliquées en France par la CNIL) impose de le demander **avant** tout suivi.",
         "Votre boutique doit demander l'accord du visiteur avant tout suivi, et lui permettre de refuser aussi facilement "
         "que d'accepter.",
         "a_corriger", "haute"),
-    "refus_ignore": Constat(
-        "Refus du visiteur non respecté",
-        "Pendant la visite, des cookies de suivi sont revenus après un refus.",
-        "Le visiteur a dit non et le suivi continue quand même. C'est un manquement visible, que n'importe quel visiteur "
-        "peut constater.",
-        "Après un refus, aucun outil soumis à l'accord du visiteur ne doit déposer de cookies.",
-        "a_corriger", "haute"),
     "sans_refus": Constat(
         "Refus absent du premier écran du bandeau",
         "Pendant la visite, aucun choix de refus n'a été trouvé sur le premier écran du bandeau.",
         "La CNIL demande que refuser soit aussi simple qu'accepter. Si le visiteur doit ouvrir un second écran pour refuser, "
-        "son accord peut être jugé non valable.",
+        "ce n'est pas le cas.",
         "Le premier écran du bandeau doit permettre de refuser aussi facilement que d'accepter.",
         "a_confirmer", "moyenne"),
 }
@@ -147,65 +145,75 @@ SITUATIONS = {
     "clic": "Se lance seulement quand le visiteur clique",
 }
 
-RESUME_UN = "Sur votre thème, **{n} outil** se déclenche avant que le visiteur ait donné son accord."
-RESUME_PLUSIEURS = "Sur votre thème, **{n} outils** se déclenchent avant que le visiteur ait donné son accord."
 RESUME_ZERO = "Aucun outil de suivi ne se déclenche avant l'accord du visiteur dans le code de votre thème."
-PROCHAINE_ETAPE = ("Ces corrections demandent d'intervenir dans le code de votre thème et dans vos réglages. Je peux les "
-                   "prendre en charge et vérifier ensuite qu'elles fonctionnent : contactez-moi pour un devis.")
-PORTEE = ("Ce diagnostic porte sur le code de votre thème Shopify. Il ne couvre pas les applications installées hors du "
-          "thème, les pixels ajoutés dans l'espace “Événements clients”, ni le fonctionnement réel du bandeau sur la "
-          "boutique en ligne. Il ne constitue pas un avis juridique.")
 
-# ---------- version client d'un rapport qui a une visite ----------
-
-RESUME_VISITE_ZERO = "Pendant la visite de votre boutique, aucun outil de suivi ne s'est déclenché avant l'accord du visiteur."
-RESUME_VISITE_UN = ("Pendant la visite de votre boutique, **{n} outil** s'est déclenché avant que le visiteur ait donné son "
-                    "accord.")
-RESUME_VISITE_PLUSIEURS = ("Pendant la visite de votre boutique, **{n} outils** se sont déclenchés avant que le visiteur ait "
-                           "donné son accord.")
-RESUME_VISITE_SANS_RELEVE = "Les outils de suivi n'ont pas pu être relevés pendant la visite de votre boutique."
-RESTE_THEME_UN = "Le code de votre thème contient aussi **{n} outil** qui n'attend pas cet accord."
-RESTE_THEME_PLUSIEURS = "Le code de votre thème contient aussi **{n} outils** qui n'attendent pas cet accord."
-RESTE_MANUEL_UN = "S'y ajoute **{n} outil** constaté manuellement."
-RESTE_MANUEL_PLUSIEURS = "S'y ajoutent **{n} outils** constatés manuellement."
-
-REFUS_RESPECTE = "Après un refus, aucun outil de suivi ne se déclenche : le refus est respecté."
-REFUS_IGNORE_UN = "Après un refus, **{n} outil** dépose encore des cookies : le refus n'est pas respecté."
-REFUS_IGNORE_PLUSIEURS = "Après un refus, **{n} outils** déposent encore des cookies : le refus n'est pas respecté."
-REFUS_CONTACT_UN = "Après un refus, aucun cookie de suivi ne revient, mais **{n} outil** reste contacté : à vérifier."
-REFUS_CONTACT_PLUSIEURS = ("Après un refus, aucun cookie de suivi ne revient, mais **{n} outils** restent contactés : à "
-                           "vérifier.")
-REFUS_AUCUN_BANDEAU = "Aucun bandeau ne s'affiche : le visiteur ne peut ni accepter ni refuser."
-REFUS_ABSENT = "Le bandeau ne permet pas de refuser dès le premier écran : le refus n'a pas pu être testé."
-REFUS_NON_TESTE = "Le refus n'a pas pu être testé pendant cette visite."
+CONTACT = "Pour en parler ou demander un devis, répondez à l'e-mail qui accompagne ce rapport."
+# Prochaine étape par défaut : (sources du rapport, ce qu'il reste à faire) -> texte. CONTACT la termine toujours.
+_ETAPE_PROSPECT = ("Cette visite montre ce qui se déclenche. Avec votre thème, je peux trouver d'où vient chaque outil, "
+                   "chiffrer les corrections et les prendre en charge.")
+_ETAPE_THEME = "La visite de votre boutique en ligne vérifiera ce qui se déclenche réellement."
+_ETAPE_PROTEGEE = "Dès l'ouverture de votre boutique, je ferai la visite pour vérifier ce qui se déclenche réellement."
+PROCHAINES_ETAPES = {cle: f"{texte}\n{CONTACT}" for cle, texte in {
+    ("complet", "corrections"): "Ces corrections demandent d'intervenir dans votre thème et dans vos réglages. Je peux les "
+                                "prendre en charge, puis refaire la visite pour vérifier qu'elles fonctionnent.",
+    ("complet", "points"): "Je peux éclaircir avec vous les points à confirmer et les services à identifier, puis vous dire "
+                           "s'il y a quelque chose à corriger.",
+    ("complet", "rien"): "Je peux refaire la visite après un changement de thème, d'application ou de réglage, pour "
+                         "vérifier que rien n'a changé.",
+    ("prospect", "corrections"): _ETAPE_PROSPECT,
+    ("prospect", "points"): _ETAPE_PROSPECT,
+    ("prospect", "rien"): "Cette visite montre ce qui se déclenche. Avec votre thème, je peux chercher aussi les outils qui "
+                          "ne se sont pas déclenchés sur les pages visitées.",
+    ("theme", "corrections"): _ETAPE_THEME + " Je peux aussi prendre les corrections en charge.",
+    ("theme", "points"): _ETAPE_THEME,
+    ("theme", "rien"): _ETAPE_THEME,
+    ("protegee", "corrections"): _ETAPE_PROTEGEE + " Je peux aussi prendre les corrections en charge avant l'ouverture.",
+    ("protegee", "points"): _ETAPE_PROTEGEE,
+    ("protegee", "rien"): _ETAPE_PROTEGEE,
+}.items()}
 
 INCOMPLET_UN = "{n} fichier de votre thème n'a pas pu être lu : ce diagnostic ne le couvre pas."
 INCOMPLET_PLUSIEURS = "{n} fichiers de votre thème n'ont pas pu être lus : ce diagnostic ne les couvre pas."
 
-PORTEE_THEME_ET_VISITE = ("Ce diagnostic porte sur le code de votre thème Shopify et sur une visite de votre boutique en "
-                          "ligne.")
-PORTEE_VISITE_SEULE = ("Ce diagnostic porte uniquement sur une visite de votre boutique en ligne : le code de votre thème n'a "
-                       "pas été analysé.")
-PORTEE_PAGES = ("Le diagnostic visite la page d'accueil, une collection, une fiche produit et le panier vide, sans rien "
+# ---------- ce que le diagnostic ne couvre pas ----------
+
+LIMITE_PIXELS = "Les pixels installés dans Shopify qui ne se sont pas déclenchés pendant la visite ne sont pas couverts."
+LIMITE_PAGES = ("Le diagnostic visite la page d'accueil, une collection, une fiche produit et le panier vide, sans rien "
                 "ajouter au panier ni passer commande. Les traceurs qui ne se déclenchent qu'au paiement, après un ajout au "
                 "panier, dans le compte client ou sur d'autres pages ne sont pas couverts.")  # PD1 (V3.1d), mot pour mot
-PORTEE_PAGES_MANQUANTES = "Pages non visitées cette fois : {pages}."
-PORTEE_PIXELS = ("Les applications et les pixels installés dans Shopify qui ne se sont pas déclenchés pendant la visite ne "
-                 "sont pas couverts non plus.")
-PORTEE_JURIDIQUE = "Il ne constitue pas un avis juridique."
-PORTEE_SANS_VISITE = {  # raison de visite-impossible.json -> phrase ajoutée à PORTEE
-    r: "La visite de la boutique en ligne n'a pas pu se faire : " + texte for r, texte in {
-        "protegee": "la boutique est protégée par un mot de passe.",
-        "injoignable": "la boutique n'a pas répondu.",
-        "anti_robot": "la boutique a refusé l'accès à notre outil de visite.",
-        "delai": "la boutique a mis trop de temps à répondre.",
-        "region_hors_pays": "elle n'a pas pu être vue depuis la France.",
-        "incomplete": "elle n'est pas allée au bout.",
-    }.items()}
+LIMITE_PAGE_MANQUANTE = "Page non visitée cette fois : {pages}."
+LIMITE_PAGES_MANQUANTES = "Pages non visitées cette fois : {pages}."
+LIMITE_SANS_THEME = "Sans votre thème, je vois les outils qui se déclenchent, pas l'endroit d'où ils viennent."
+LIMITE_REFUS = ("Après un refus, un outil « revient » s'il dépose à nouveau un cookie. S'il est seulement contacté, je le "
+                "signale sans le compter.")
+LIMITES_THEME = ("Les applications et les pixels installés dans Shopify, hors du thème, ne sont pas couverts.",
+                 "Le fonctionnement réel de votre bandeau n'a pas été vérifié : il le sera pendant la visite.")
+LIMITE_JURIDIQUE = "Ce diagnostic est une analyse technique. Il ne constitue pas un avis juridique."
 
-VERDICTS = ("a_corriger", "a_confirmer", "conforme", "exempte", "faux_positif")
+# ---------- visite qui n'a pas eu lieu : raison de visite-impossible.json (None : pas encore tentée) ----------
+
+VisiteAbsente = namedtuple("VisiteAbsente", "examen etape")
+VISITE_ABSENTE = {
+    None: VisiteAbsente("Pas encore faite.", "Elle montrera ce qui se déclenche réellement pour un visiteur."),
+    "protegee": VisiteAbsente(
+        "Non faite : boutique protégée par un mot de passe.",
+        "Votre boutique est protégée par un mot de passe. Je la visiterai dès son ouverture au public. Ne m'envoyez jamais "
+        "votre mot de passe."),
+    "injoignable": VisiteAbsente("Non faite : votre boutique n'a pas répondu.", "Votre boutique n'a pas répondu."),
+    "anti_robot": VisiteAbsente("Non faite : votre boutique a refusé l'accès à mon outil de visite.",
+                                "Votre boutique a refusé l'accès à mon outil de visite."),
+    "delai": VisiteAbsente("Non faite : votre boutique a mis trop de temps à répondre.",
+                           "Votre boutique a mis trop de temps à répondre."),
+    "region_hors_pays": VisiteAbsente("Non faite : votre boutique n'a pas pu être vue depuis la France.",
+                                      "Votre boutique n'a pas pu être vue depuis la France."),
+    "incomplete": VisiteAbsente("Non faite : une page au moins n'a pas pu s'ouvrir.",
+                                "La visite n'est pas allée au bout : une page au moins n'a pas pu s'ouvrir."),
+}
+
+VERDICTS = ("a_corriger", "a_confirmer", "a_identifier", "conforme", "exempte", "faux_positif")
 PRIORITES = ("haute", "moyenne", "basse")
-LIBELLES_VERDICT = {"a_corriger": "À corriger", "a_confirmer": "À confirmer", "conforme": "Conforme",
+LIBELLES_VERDICT = {"a_corriger": "À corriger", "a_confirmer": "À confirmer",
+                    "a_identifier": "À identifier", "conforme": "Conforme",
                     "exempte": "Exempté (nécessaire au fonctionnement)", "faux_positif": "Faux positif"}
 LIBELLES_PRIORITE = {"haute": "Haute", "moyenne": "Moyenne", "basse": "Basse"}
 MENTION_EXEMPTE = "Nécessaire au fonctionnement de la boutique : pas de consentement requis"

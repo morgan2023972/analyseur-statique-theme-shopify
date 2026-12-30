@@ -5,7 +5,7 @@ from urllib.parse import quote
 
 from .. import cli
 from ..settings import apps_cmp
-from . import catalogue, fiches, outils, rendu_fiche, stockage, visite
+from . import annotations, catalogue, client, fiches, outils, rendu_fiche, stockage, visite
 
 CSS = """
 body { font-family: system-ui, sans-serif; margin: 2rem auto; max-width: 70rem; padding: 0 1rem; color: #1b1b1b; }
@@ -240,16 +240,17 @@ def _etat_apres(l, scan):
     return "Encore contacté, sans cookie" if l.contacte else "Ne revient pas"
 
 
-def _detail_visite(en):
+def _detail_visite(en, refus_ignore=False):
     """Détail d'un scan.json : tout y est échappé, une forme inattendue donne « visite illisible » et la clé."""
     vue, illisible = visite.du_rapport(en)
     if vue is None:
-        reste = "\n<p>La version client ne parle que du thème.</p>" if en.analyse is not None else ""
+        reste = ("\n<p>La version client est bloquée tant que cette visite n'est pas lisible : réimportez-la dans un "
+                 "nouveau rapport.</p>") if en.analyse is not None else ""
         return f'<p class="illisible">visite illisible : {e(illisible)}</p>{reste}'
     scan = vue.scan
     avant, apres, bandeau = scan["phases"]["avant_consentement"], scan["phases"]["apres_refus"], scan["bandeau"]
     parties = [f'<p>Région mesurée : {e(scan["region_mesuree"] or "non mesurée")}</p>',
-               f'<p>Date de la visite : {e(scan["date"].replace("T", " "))}</p>']
+               f'<p>Date de la visite : {e(en.date_visite.replace("T", " "))}</p>']
     if scan.get("acces") == "mot_de_passe":
         parties.append("<p>Boutique protégée, ouverte avec son mot de passe : elle n'est pas en ligne.</p>")
     parties.append("<h3>Bandeau</h3>")
@@ -263,7 +264,8 @@ def _detail_visite(en):
     else:
         parties.append("<p>Aucun bandeau affiché</p>")
     parties.append(f'<p>Bandeau demandé par Shopify : {_oui_non(bandeau["demande_par_shopify"])}</p>')
-    constats = visite.constats(scan)
+    constats = visite.constats(scan) + (["Refus du visiteur non respecté : un outil dépose encore des cookies."]
+                                        if refus_ignore else [])
     if constats:
         parties.append('<h3>Constats</h3>\n<ul class="constats">\n' + "\n".join(f"<li>{e(c)}</li>" for c in constats)
                        + "\n</ul>")
@@ -307,7 +309,7 @@ def _detail_visite(en):
     return "\n".join(parties)
 
 
-def _visite(en):
+def _visite(en, refus_ignore=False):
     """Bloc « Visite de la boutique » (source dynamique) puis une ligne par source de type non pris en charge."""
     parties = []
     d = en.dynamique
@@ -319,7 +321,7 @@ def _visite(en):
             f'<p class="visite-version">Version de l\'outil : {e(d["version_outil"])}</p>\n'
             f'<p class="visite-code">Code de la source : {d["code_sortie"]}</p>\n'
             f'<p class="code-global">Code global du rapport : {en.code}</p>\n'
-            + _detail_visite(en) + "\n</section>")
+            + _detail_visite(en, refus_ignore) + "\n</section>")
     parties.extend(f'<p class="source-inconnue">source non prise en charge : {e(t)}</p>' for t in en.inconnues)
     return parties
 
@@ -338,13 +340,15 @@ def rapport(en, jeton, ann=None, raison_ann=None, exports=(), etat_fiches=None, 
                  f'<p class="illisible">illisible : {e(en.raison)}</p>')
         return squelette("Rapport illisible", corps, jeton)
     r, a = en.rapport, en.analyse
+    refus_ignore = vue is not None and outils.refus_ignore(outils.etats(a, ann, vue))
     if a is None:  # rapport sans source statique : en-tête, visite, et ses annotations si elle est lisible
         parties = ["<h1>Rapport</h1>",
                    f"<dl>\n<dt>Client</dt><dd>{e(r['client'])}</dd>\n<dt>Boutique</dt><dd>{e(r['boutique'])}</dd>\n"
                    f"<dt>Date</dt><dd>{e(_date(r))}</dd>\n<dt>Code de sortie</dt><dd>{en.code}</dd>\n</dl>"]
-        parties.extend(_visite(en))
+        parties.extend(_visite(en, refus_ignore))
         if ann is not None:
-            parties.append(_annotations(en, a, jeton, ann, raison_ann, exports, etat_fiches, aujourdhui, vue))
+            parties.append(_annotations(en, a, jeton, ann, raison_ann, exports, etat_fiches, aujourdhui, vue,
+                                        echec[0]))
         return squelette("Rapport", "\n".join(parties), jeton)
     source = en.statique["theme"]
     parties = [
@@ -370,13 +374,13 @@ def rapport(en, jeton, ann=None, raison_ann=None, exports=(), etat_fiches=None, 
     parties.append(_liste("non-analyses", "Non analysés",
                           [f"{u['fichier']} : {u['raison']}" for u in a["non_analyses"]]))
     parties.append(f'<p class="resume">{e(cli.ligne_resume(a))}</p>')
-    parties.extend(_visite(en))
+    parties.extend(_visite(en, refus_ignore))
     if en.dynamique is None:
         parties.extend(_visite_impossible(echec))
     parties.append(f'<p class="lien-visite"><a href="{e(_base(en, jeton, "visite"))}">Gérer la visite (lancer ou importer)'
                    "</a></p>")
     if ann is not None:
-        parties.append(_annotations(en, a, jeton, ann, raison_ann, exports, etat_fiches, aujourdhui, vue))
+        parties.append(_annotations(en, a, jeton, ann, raison_ann, exports, etat_fiches, aujourdhui, vue, echec[0]))
     return squelette("Rapport", "\n".join(p for p in parties if p), jeton)
 
 
@@ -483,7 +487,7 @@ def _bloc_outil(en, jeton, et, etat_fiches=None, aujourdhui=None, vue=None):
             + _formulaire_outil(en, jeton, et) + suppression + "</section>")
 
 
-def _annotations(en, analyse, jeton, ann, raison_ann, exports, etat_fiches=None, aujourdhui=None, vue=None):
+def _annotations(en, analyse, jeton, ann, raison_ann, exports, etat_fiches=None, aujourdhui=None, vue=None, echec=None):
     base = f"/rapport/{quote(en.client_dir, safe='')}/{quote(en.nom, safe='')}"
     parties = ["<h2>Outils et version client</h2>",
                f'<p><a href="{e(base)}/client" target="_blank" rel="noopener">Ouvrir la version client '
@@ -494,7 +498,8 @@ def _annotations(en, analyse, jeton, ann, raison_ann, exports, etat_fiches=None,
                        "<p>Les annotations et l'export sont désactivés tant que le fichier annotations.json n'est pas "
                        "réparé ou supprimé.</p>")
         return "\n".join(parties)
-    for et in outils.etats(analyse, ann, vue):
+    etats = outils.etats(analyse, ann, vue)
+    for et in etats:
         parties.append(_bloc_outil(en, jeton, et, etat_fiches, aujourdhui, vue))
     r = ann["rapport"]
     parties.append(
@@ -503,8 +508,18 @@ def _annotations(en, analyse, jeton, ann, raison_ann, exports, etat_fiches=None,
         f'<label>Réalisé par <input type="text" name="realise_par" value="{e(r.get("realise_par", ""))}"></label>\n'
         f'<label>Conclusion (affichée sous le résumé)<textarea name="conclusion">{e(r.get("conclusion", ""))}</textarea></label>\n'
         f'<label>Prochaine étape<textarea name="prochaine_etape">'
-        f'{e(r.get("prochaine_etape") or catalogue.PROCHAINE_ETAPE)}</textarea></label>\n'
+        f'{e(r.get("prochaine_etape") or client.etape_par_defaut(en, ann, vue, echec))}</textarea></label>\n'
         '<button type="submit">Enregistrer</button>\n</form>')
+    familles = [c for c in annotations.CATEGORIES_ESTIMEES if c in ann["estimations"] or any(
+        et.categorie == c and et.section in ("a-corriger", "a-confirmer", "a-identifier") for et in etats)]
+    if familles:
+        champs = "\n".join(f'<label>{e(catalogue.CATEGORIES[c].libelle)} <input type="text" name="{c}" '
+                           f'value="{e(ann["estimations"].get(c, ""))}"></label>' for c in familles)
+        parties.append(
+            "<h2>Estimations (facultatives)</h2>\n<p>Exemple : 2 h. Affichée sur la première fiche de la famille ; vide : rien "
+            f'n\'est affiché.</p>\n<form method="post" action="{e(_base(en, jeton, "annoter"))}">\n'
+            f'<input type="hidden" name="cible" value="estimations">\n{champs}\n'
+            '<button type="submit">Enregistrer</button>\n</form>')
     categories = {c: catalogue.CATEGORIES[c].libelle for c in catalogue.CATEGORIES_MANUELLES}
     choix_fiche = ""
     if etat_fiches is not None and etat_fiches.existe:
