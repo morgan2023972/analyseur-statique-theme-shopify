@@ -169,6 +169,38 @@ def test_RA4_encore_contacte_dit_meme_quand_un_autre_outil_revient(s):
     assert "encore contacté" in cartes(page, "parcours")[2][2]
 
 
+def service(i, pages=("accueil",)):
+    return {**cookie(f"_svc{i}", "tiers non identifié", pages), "domaine": f"s{i}.example"}
+
+
+@pytest.mark.parametrize("n, phrase", [(1, "1 service à identifier revient."), (2, "2 services à identifier reviennent.")])
+def test_RA4_etape_3_service_a_identifier_qui_revient(s, n, phrase):
+    services = [service(i) for i in range(n)]
+    trois = cartes(page_client(s, prospect(s, visite(services, services))), "parcours")[2]
+    assert trois[1] == "Aucun outil identifié ne revient" and phrase in trois[2]
+
+
+@pytest.mark.parametrize("n, phrase", [(1, "1 service à identifier est encore contacté, sans cookie."),
+                                       (2, "2 services à identifier sont encore contactés, sans cookie.")])
+def test_RA4_etape_3_service_a_identifier_encore_contacte(s, n, phrase):
+    hotes = [f"s{i}.example" for i in range(n)]
+    vue = visite([requete(h, "tiers non identifié", ROLES) for h in hotes], [], hotes)
+    trois = cartes(page_client(s, prospect(s, vue)), "parcours")[2]
+    assert trois[1] == "Aucun outil ne revient" and phrase in trois[2]
+
+
+def test_RA4_etape_3_service_a_identifier_qui_ne_revient_pas(s):
+    trois = cartes(page_client(s, prospect(s, visite([service(0)]))), "parcours")[2]
+    assert trois[1] == "Aucun outil ne revient" and "à identifier" not in trois[2]
+
+
+def test_RA4_etape_3_un_outil_et_un_service_reviennent(s):
+    """Les services restent comptés à part : le titre ne compte que l'outil."""
+    vus = [cookie("_fbp", "Meta Pixel", ["accueil"]), service(0)]
+    trois = cartes(page_client(s, prospect(s, visite(vus, vus))), "parcours")[2]
+    assert trois[1] == "1 outil revient" and "1 service à identifier revient." in trois[2]
+
+
 def test_RA_outil_vu_seulement_apres_le_refus(s):
     d = visite([], [cookie("_fbp", "Meta Pixel", ["accueil"])])
     page = page_client(s, prospect(s, d))
