@@ -420,18 +420,19 @@ def test_ME2_rapport_statique_liste_page_annotations_exports(s):
     assert get(s, base(d) + "/client").status == 200
 
 
-def test_ME3_export_client_identique_avec_ou_sans_source_dynamique(s):
+def test_ME3_visite_d_avant_les_4_pages_export_refuse_puis_theme_seul(s):
+    """RP7 du rapport client : jamais un rapport du thème seul quand le dossier contient une visite inutilisable."""
     d = placer(s, "fusionne")
+    for r in (get(s, base(d) + "/client"), post_form(s, d, "exporter")):
+        assert r.status == 409 and "visite à refaire : une seule page visitée" in r.lisible and "scan.json" in r.lisible
+    assert not (d / "exports").exists()
     cle = cles_techniques(page_technique(s, d))[0]
     assert annoter(s, d, cle, priorite="haute").status == 303
-    assert post_form(s, d, "exporter").status == 303
     r = lire_rapport_json(d)
     r["sources"] = [x for x in r["sources"] if x["type"] == "statique"]
     ecrire_rapport_json(d, r)
     assert post_form(s, d, "exporter").status == 303
-    exports = sorted((d / "exports").iterdir())
-    assert len(exports) == 2
-    assert exports[0].read_bytes() == exports[1].read_bytes()
+    assert len(list((d / "exports").iterdir())) == 1
 
 
 # ---------- MF : documentation ----------

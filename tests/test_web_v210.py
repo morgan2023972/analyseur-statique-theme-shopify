@@ -12,8 +12,6 @@ POURQUOI_VIDEO = ("Le lecteur vidéo d'un service extérieur (YouTube, Vimeo) pe
                   "visiteur dès l'affichage de la page, avant son accord.")
 QUE_FAIRE_VIDEO = "La vidéo ne doit se charger qu'après l'accord du visiteur ou lorsqu'il clique pour la lire."
 SITUATION_CLIC = "Se lance seulement quand le visiteur clique"
-SITUATION_CONFIRMER = "Probablement bloqué par votre bandeau, à confirmer"
-SITUATION_AVANT = "Se déclenche avant le consentement"
 
 YT = '<iframe src="https://www.youtube.com/embed/abc" width="560"></iframe>'
 VIMEO = '<iframe src="https://player.vimeo.com/video/123" width="560"></iframe>'
@@ -69,7 +67,7 @@ def test_LC3_toutes_les_lignes_clic_pour_lire_deja_en_regle(s, tmp_path):
     page = page_client(s, analyser(s, theme(tmp_path, layout(facade(YT + "\n" + EXTERNE)))))
     assert {k: sorted(v) for k, v in sections(page).items()} == {"deja-en-regle": sorted([NOM_EXTERNE, "YouTube"])}
     for nom in ("YouTube", NOM_EXTERNE):
-        assert SITUATION_CLIC in bloc_outil(page, nom)
+        assert "Se lance au clic du visiteur" in bloc_outil(page, nom)
     assert resume(page) == RESUME_ZERO
     verifier_sans_jargon(page, s.jeton)
 
@@ -78,8 +76,8 @@ def test_LC3_a_verifier_a_confirmer(s, tmp_path):
     page = page_client(s, analyser(s, theme(tmp_path, layout(facade(VIMEO, avec_media=False)))))
     assert sections(page) == {"a-confirmer": ["Vimeo"]}
     bloc = bloc_outil(page, "Vimeo")
-    assert SITUATION_CONFIRMER in bloc and "Moyenne" in bloc
-    assert resume(page) == RESUME_ZERO
+    assert "Présent, déclenchement à vérifier" in bloc and "Priorité moyenne" in bloc
+    assert resume(page) == RESUME_ZERO + " Il reste 1 point à confirmer."
 
 
 def test_LC3_chargement_differe_a_confirmer(s, tmp_path):
@@ -91,10 +89,10 @@ def test_LC3_iframe_nue_a_corriger_priorite_haute(s, tmp_path):
     page = page_client(s, analyser(s, theme(tmp_path, layout(YT))))
     assert sections(page) == {"a-corriger": ["YouTube"]}
     bloc = bloc_outil(page, "YouTube")
-    assert SITUATION_AVANT in bloc and "Haute" in bloc
+    assert "Présent, n'attend pas l'accord" in bloc and "Priorité haute" in bloc
     assert POURQUOI_VIDEO in bloc and QUE_FAIRE_VIDEO in bloc
     assert "Lecteur vidéo YouTube intégré à vos pages." in bloc
-    assert resume(page) == "Sur votre thème, 1 outil se déclenche avant que le visiteur ait donné son accord."
+    assert resume(page) == "1 outil de suivi est prévu pour se déclencher avant l'accord du visiteur."
     verifier_sans_jargon(page, s.jeton)
 
 
@@ -122,7 +120,7 @@ def test_LC3_outil_manuel_video_et_clic(s, tmp_path):
     assert ajouter(s, dossier, nom="Vidéo de la page d'accueil", categorie="video", situation="clic").status == 303
     page = page_client(s, dossier)
     assert "Vidéo de la page d'accueil" in sections(page)["deja-en-regle"]
-    assert SITUATION_CLIC in bloc_outil(page, "Vidéo de la page d'accueil")
+    assert "Se lance au clic du visiteur" in bloc_outil(page, "Vidéo de la page d'accueil")
 
 
 # ---------- LC4 : fiche liée par traceur ----------

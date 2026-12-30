@@ -177,7 +177,8 @@ def cli_json(chemin):
 
 
 def txt(fragment):
-    return html.unescape(re.sub(r"<[^>]+>", "", fragment)).strip()
+    """Texte visible d'un fragment ; les espaces insécables de la version client deviennent des espaces."""
+    return html.unescape(re.sub(r"<[^>]+>", "", fragment)).replace("\u00a0", " ").strip()
 
 
 def groupes(page):
