@@ -18,11 +18,12 @@ CHAMPS_OUTIL = ("verdict", "priorite", "nom", "pourquoi", "que_faire", "note_int
 CHAMPS_RAPPORT = ("conclusion", "realise_par", "prochaine_etape")
 CHAMPS_MANUELLE = ("id", "nom", "categorie", "situation", "pourquoi", "que_faire", "note_interne", "verdict", "priorite",
                    "fiche")
+CATEGORIES_ESTIMEES = (*catalogue.CATEGORIES_MANUELLES, "bandeau")  # une estimation par famille
 ID_RE = re.compile(r"m\d+")
 
 
 def vide():
-    return {"format": FORMAT, "rapport": {}, "outils": {}, "manuelles": []}
+    return {"format": FORMAT, "rapport": {}, "outils": {}, "manuelles": [], "estimations": {}}
 
 
 # ---------- lecture ----------
@@ -80,6 +81,10 @@ def valider(d):
         if "fiche" in m and not (isinstance(m["fiche"], str) and ID_FICHE_RE.fullmatch(m["fiche"])):
             raise ValueError("format inattendu : « fiche » invalide")
         res["manuelles"].append(dict(m))
+    estimations = d.get("estimations", {})
+    if not isinstance(estimations, dict) or set(estimations) - set(CATEGORIES_ESTIMEES):
+        raise ValueError("format inattendu : « estimations » invalide")
+    res["estimations"] = {k: _texte(v, k) for k, v in estimations.items()}
     return res
 
 
@@ -108,6 +113,8 @@ def _nettoyer(ann):
         o = {k: o[k] for k in CHAMPS_OUTIL if o.get(k)}
         if o:
             res["outils"][cle] = o
+    if ann["estimations"]:
+        res["estimations"] = ann["estimations"]
     return res
 
 
@@ -153,10 +160,19 @@ def annoter(ann, analyse, champs, vue=None):
         for nom in CHAMPS_RAPPORT:
             if nom in champs:
                 v = _champ_texte(champs, nom)
-                if not v or (nom == "prochaine_etape" and v == catalogue.PROCHAINE_ETAPE):
+                if not v or (nom == "prochaine_etape" and v in catalogue.PROCHAINES_ETAPES.values()):
                     ann["rapport"].pop(nom, None)
                 else:
                     ann["rapport"][nom] = v
+        return ann
+    if cible == "estimations":
+        for nom in CATEGORIES_ESTIMEES:
+            if nom in champs:
+                v = _champ_texte(champs, nom)
+                if v:
+                    ann["estimations"][nom] = v
+                else:
+                    ann["estimations"].pop(nom, None)
         return ann
     cibles = {e.outil.cle: e.outil for e in outils.etats(analyse, ann, vue)}
     if cible not in cibles:

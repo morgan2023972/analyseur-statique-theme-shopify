@@ -377,6 +377,11 @@ class Entree:
         return self.source("dynamique")
 
     @property
+    def date_visite(self):
+        """Date de la visite (contrôlée par `visite.lire`), à l'heure de ce poste."""
+        return visite.date_locale(self.scan["date"], self.dynamique["version_outil"] == VERSION_INCONNUE)
+
+    @property
     def inconnues(self):
         return sorted(s["type"] for s in (self.rapport or {}).get("sources", ()) if s["type"] not in TYPES_CONNUS)
 

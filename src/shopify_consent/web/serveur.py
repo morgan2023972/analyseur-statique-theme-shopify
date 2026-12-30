@@ -71,7 +71,8 @@ class Gestionnaire(BaseHTTPRequestHandler):
         self.send_response(statut)
         self.send_header("Content-Type", "text/html; charset=utf-8")
         self.send_header("Content-Length", str(len(octets)))
-        self.send_header("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'")
+        self.send_header("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; "
+                         "img-src data:; font-src data:; form-action 'self'")
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("Referrer-Policy", "no-referrer")
         for cle, valeur in (entetes or {}).items():
@@ -117,7 +118,24 @@ class Gestionnaire(BaseHTTPRequestHandler):
             return "rien à annoter : rapport illisible"
         if entree.analyse is not None or vue is not None:
             return None
-        return "rien à annoter : " + (f"visite illisible : {illisible}" if illisible else "ni thème ni visite")
+        return "rien à annoter : " + (Gestionnaire._visite_illisible(entree, illisible) if illisible
+                                      else "ni thème ni visite")
+
+    @staticmethod
+    def _visite_illisible(entree, illisible):
+        """La raison, avec le fichier en cause ; une visite d'avant la V3.1d du scanner n'avait qu'une page."""
+        ancienne = "" if "pages_visitees" in entree.scan else ", visite à refaire : une seule page visitée"
+        return f"visite illisible : {illisible} (fichier scan.json{ancienne})"
+
+    def _version_client_refusee(self, entree, vue, illisible, dossier):
+        """Raison pour laquelle la version client ne peut pas être produite : elle tairait une visite illisible."""
+        if illisible:
+            return self._visite_illisible(entree, illisible)
+        if vue is not None and vue.scan["phases"]["avant_consentement"]["statut"] != "fait":
+            return "visite à refaire (fichier scan.json) : les outils n'ont pas été relevés avant l'accord du visiteur"
+        if vue is None and (raison := stockage.lire_echec(dossier)[1]):
+            return raison
+        return None
 
     def _fiche(self, ident):
         """GET /fiche/<id> : l'id doit être [a-z0-9-]+, le fichier est <dossier des fiches>/<id>.md, jamais ailleurs."""
@@ -170,6 +188,8 @@ class Gestionnaire(BaseHTTPRequestHandler):
         vue, illisible = visite.du_rapport(entree)
         if rien := self._rien_a_annoter(entree, vue, illisible):
             return self._erreur(409, "Rien à annoter", rien)
+        if refus := self._version_client_refusee(entree, vue, illisible, dossier):
+            return self._erreur(409, "Version client impossible", refus)
         ann, raison = annotations.lire(dossier)
         self._envoyer(200, client.document_client(entree, ann, avertissement=raison, vue=vue,
                                                   echec=stockage.lire_echec(dossier)[0]))
@@ -325,6 +345,8 @@ class Gestionnaire(BaseHTTPRequestHandler):
         vue, illisible = visite.du_rapport(entree)
         if rien := self._rien_a_annoter(entree, vue, illisible):
             return self._erreur(409, "Rien à annoter", rien)
+        if action == "exporter" and (refus := self._version_client_refusee(entree, vue, illisible, dossier)):
+            return self._erreur(409, "Version client impossible", refus)
         try:
             champs = {k: v[0] for k, v in parse_qs(corps.decode("utf-8"), keep_blank_values=True).items()}
         except UnicodeDecodeError:

@@ -1,38 +1,49 @@
-"""Version client du rapport : ce qui se passe et pourquoi, jamais comment le corriger.
-L'aperçu et l'export partagent le même <main> ; l'aperçu n'a aucun lien (jamais de jeton) ni JavaScript.
-Sans visite, et si tout le thème a pu être lu, le document est celui de la V2.12, octet pour octet (VD4)."""
+"""Version client du rapport : ce que le thème et la visite montrent, et pourquoi, jamais comment le corriger.
+
+Trois cas : thème et visite, visite seule (prospect), thème seul. L'aperçu et l'export partagent le même <main> ; la page
+est autonome (feuille de style, polices et logos intégrés), sans lien ni JavaScript."""
 import html
 import re
 
-from . import catalogue, outils, visite
+from . import catalogue, charte, outils, visite
 
 MOIS = ("janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août", "septembre", "octobre", "novembre",
         "décembre")
-SECTIONS = (("a-corriger", "À corriger"), ("a-confirmer", "À confirmer"), ("deja-en-regle", "Déjà en règle"),
-            ("annexe", "Annexe"))
+SECTIONS = (("a-corriger", "À corriger"), ("a-confirmer", "À confirmer"), ("a-identifier", "À identifier"),
+            ("deja-en-regle", "Ce qui fonctionne déjà"), ("annexe", "Annexe"))
+ORDRE_FAMILLES = ("bandeau", "publicite", "audience", "emailing", "sessions", "balises", "video", "inconnu", "technique")
+NOMS_PAGES = {**visite.LIBELLES_PAGES, "panier": "Panier vide"}
+GOOGLE = ("GA4", "GTM")  # les deux outils qu'une même balise Google peut désigner pendant la visite
+NOMS_COURTS = {"Pixel Meta (Facebook, Instagram)": "Pixel Meta"}
 
-CSS = """
-body { font-family: Georgia, 'Times New Roman', serif; color: #1b1b1b; margin: 2rem auto; max-width: 48rem; padding: 0 1rem; line-height: 1.5; }
-h1 { font-size: 1.8rem; margin-bottom: 0.2rem; }
-h2 { margin-top: 2rem; border-bottom: 2px solid #1b1b1b; padding-bottom: 0.2rem; }
-h3 { margin-bottom: 0.2rem; }
-h4 { margin: 0.8rem 0 0.1rem; font-size: 0.95rem; }
-.texte { white-space: pre-line; margin: 0.1rem 0; }
-.outil { border: 1px solid #bbb; border-radius: 4px; padding: 0.6rem 1rem; margin: 0.8rem 0; break-inside: avoid; page-break-inside: avoid; }
-.ecran { background: #eef3fa; border: 1px solid #9db3d3; padding: 0.4rem 1rem; margin-bottom: 1rem; font-family: sans-serif; }
-.alerte { color: #8a1c1c; font-weight: bold; }
-.portee { margin-top: 2rem; font-size: 0.9rem; color: #444; border-top: 1px solid #bbb; padding-top: 0.6rem; }
-@media print {
-  .ecran { display: none; }
-  .outil { break-inside: avoid; page-break-inside: avoid; }
-  body { margin: 0; }
-}
-"""
+# État d'un outil : libellé et apparence (0 : problème, 1 : en ordre, 2 : neutre). Le libellé dit toujours tout.
+SANS_ATTENTE, ATTEND, CLIC = ("Présent, n'attend pas l'accord", 0), ("Présent, attend l'accord", 1), (
+    "Se lance au clic du visiteur", 1)
+A_VERIFIER, ABSENT = ("Présent, déclenchement à vérifier", 2), ("Pas dans le thème", 2)
+ACTIF, PAS_OBSERVE = ("Actif", 0), ("Pas observé", 2)
+REVIENT, DEPOSE = ("Revient", 0), ("Dépose un cookie", 0)
+CONTACTE, NE_REVIENT_PAS, NON_TESTE = ("Encore contacté, sans cookie", 2), ("Ne revient pas", 1), ("Non testé", 2)
+ETATS_THEME = {"avant": SANS_ATTENTE, "attend": ATTEND, "clic": CLIC, "confirmer": A_VERIFIER, None: ABSENT}
+
+COCHE = ('<svg class="ic" viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8.5l3.2 3.2L13 5" fill="none" '
+         'stroke="currentColor" stroke-width="2"/></svg>')
+TIRET = '<i class="tiret"></i>'
+DESSIN_BANDEAU = '<div class="bandeau" aria-hidden="true"><i></i><i></i><span>Accepter</span><span>Refuser</span></div>'
+
+
+# ---------- textes ----------
+
+def typo(texte):
+    """Texte échappé, avec les espaces insécables du français."""
+    texte = html.escape(texte)
+    texte = re.sub(r" ([:;?!»])", "\u00a0\\1", texte).replace("« ", "«\u00a0")
+    return re.sub(r"(\d) (h|outils?|services?|pages?)\b", "\\1\u00a0\\2", texte)
 
 
 def riche(texte):
-    """Texte échappé ; **mot** devient du gras."""
-    return re.sub(r"\*\*(.+?)\*\*", r"<strong>\1</strong>", html.escape(texte))
+    """Texte échappé ; ==mot== est surligné et **mot** est en gras."""
+    texte = re.sub(r"==(.+?)==", r"<mark>\1</mark>", typo(texte))
+    return re.sub(r"\*\*(.+?)\*\*", r"<strong>\1</strong>", texte)
 
 
 def date_lettres(iso):
@@ -46,181 +57,466 @@ def date_lettres(iso):
     return f"{'1er' if jour == 1 else jour} {MOIS[mois - 1]} {annee}"
 
 
-def _pages(roles, scan):
-    return visite.libelle_pages(roles, scan).lower()
-
-
-def _constate(o, scan):
-    """Où l'outil a été constaté : le code du thème, la visite (et ses pages), ou les deux."""
-    l = o.visite
-    preuves = ["dans le code de votre thème"] if o.lignes else []
-    if l and l.pages:
-        preuves.append(f"pendant la visite ({_pages(l.pages, scan)}" + (", balise Google commune à plusieurs outils)"
-                                                                       if l.ambigue else ")"))
-    elif l and l.revient:
-        preuves.append("pendant la visite, après un refus")
-    elif o.lignes:
-        return "dans le code de votre thème, sans s'être déclenché pendant la visite"
-    return " et ".join(preuves)
-
-
-def _article(e, scan=None):
-    parties = [f"<h3>{html.escape(e.nom)}</h3>"]
-    if e.description:
-        parties.append(f'<p class="description">{html.escape(e.description)}</p>')
-    if e.outil.manuelle:
-        parties.append('<p class="manuel">Outil constaté manuellement</p>')
-    elif scan is not None and not e.outil.annexe and not e.outil.constat:
-        parties.append(f'<p class="constate">Constaté {html.escape(_constate(e.outil, scan))}.</p>')
-    section = e.section
-    if e.verdict == "exempte":
-        parties.append(f'<p class="mention">{html.escape(catalogue.MENTION_EXEMPTE)}</p>')
-    elif e.situation and section != "annexe":
-        parties.append(f'<p class="situation">Situation : <strong>{html.escape(catalogue.SITUATIONS[e.situation])}'
-                       "</strong></p>")
-    if section in ("a-corriger", "a-confirmer"):
-        parties.append(f'<p class="priorite">Priorité : {catalogue.LIBELLES_PRIORITE[e.priorite]}</p>')
-        parties.append("<h4>Pourquoi c'est un risque</h4>")
-        parties.append(f'<p class="texte">{riche(e.pourquoi)}</p>')
-        parties.append("<h4>Ce qui doit changer</h4>")
-        parties.append(f'<p class="texte">{riche(e.que_faire)}</p>')
-    elif section == "deja-en-regle":
-        if e.pourquoi_perso:
-            parties.append(f'<p class="texte">{riche(e.pourquoi)}</p>')
-        if e.que_faire_perso:
-            parties.append("<h4>Ce qui doit changer</h4>")
-            parties.append(f'<p class="texte">{riche(e.que_faire)}</p>')
-    else:  # annexe
-        parties.append(f'<p class="texte">{riche(e.pourquoi)}</p>')
-    return '<article class="outil">\n' + "\n".join(parties) + "\n</article>"
-
-
-def resume(n):
-    if n == 0:
-        return html.escape(catalogue.RESUME_ZERO)
-    return riche((catalogue.RESUME_UN if n == 1 else catalogue.RESUME_PLUSIEURS).format(n=n))
-
-
 def _accord(n, un, plusieurs):
-    return (un if n == 1 else plusieurs).format(n=n)
+    return f"{n} {un if n == 1 else plusieurs}"
 
 
-def _compter(etats):
-    """Nombre d'outils ; une balise Google commune à GTM et GA4 ne compte qu'une fois, et pas si l'un des deux est vu."""
-    surs = [e for e in etats if not e.outil.visite.ambigue]
-    partagee = len(surs) < len(etats) and not any(e.outil.traceur in ("GA4", "GTM") for e in surs)
-    return len(surs) + partagee
+def _nom(nom):
+    return f'<strong class="nom">{html.escape(nom)}</strong>'
 
 
-def _resume_visite(etats, vue):
-    """Combien d'outils se sont déclenchés avant l'accord, puis ceux que la visite n'a pas vus (thème, à la main)."""
-    if vue.scan["phases"]["avant_consentement"]["statut"] != "fait":
-        phrases, vus, comptes = [catalogue.RESUME_VISITE_SANS_RELEVE], [], 0
+def _p(classe, texte):
+    return f'<p class="{classe}">{typo(texte)}</p>'
+
+
+def _metas(*phrases):
+    return "".join(_p("meta", p) for p in phrases if p)
+
+
+# ---------- comptes : un « groupe » est la liste des lignes qui comptent pour un outil ----------
+
+def _groupes(etats):
+    """Une balise Google commune à GTM et GA4 compte pour un outil, et pour aucun si l'un des deux est vu à coup sûr."""
+    ambigus = [e for e in etats if e.outil.visite and e.outil.visite.ambigue]
+    groupes = [[e] for e in etats if e not in ambigus]
+    if ambigus and not any(g[0].outil.traceur in GOOGLE for g in groupes):
+        groupes.append(ambigus)
+    return groupes
+
+
+def _nom_court(groupe):
+    if len(groupe) > 1:
+        return "Balise Google"
+    return NOMS_COURTS.get(groupe[0].nom, groupe[0].nom)
+
+
+def _revient(groupe):
+    return any(e.outil.revient for e in groupe)
+
+
+def _contacte(groupe):
+    return not _revient(groupe) and any(e.outil.visite and e.outil.visite.contacte for e in groupe)
+
+
+class Rapport:
+    """Ce que la page affiche, calculé une fois : cas, outils par section et comptes."""
+
+    def __init__(self, entree, ann, vue, echec):
+        self.entree, self.ann, self.vue = entree, ann, vue
+        self.scan = vue.scan if vue is not None else None
+        self.raison = echec["raison"] if echec and vue is None else None
+        self.theme = entree.analyse is not None
+        self.tous = outils.etats(entree.analyse, ann, vue)
+        self.sections = {cle: [e for e in self.tous if e.section == cle] for cle, _ in SECTIONS}
+        self.constat = next((e for e in self.tous if e.outil.constat), None)
+        self.a_identifier = self.sections["a-identifier"]
+        self.a_corriger = sorted((e for e in self.sections["a-corriger"] if not e.outil.constat),
+                                 key=lambda e: ORDRE_FAMILLES.index(e.categorie))
+        if self.scan is None:
+            return
+        self.pages = [p["role"] for p in self.scan["pages_visitees"] if p["statut"] == "fait"]
+        self.refus_teste = self.scan["phases"]["apres_refus"]["statut"] == "fait"
+        soumis = sorted((e for e in self.tous if outils.concerne(e)), key=lambda e: ORDRE_FAMILLES.index(e.categorie))
+        self.vus = [e for e in soumis if e.outil.vu]
+        self.actifs = _groupes(self.vus)
+        self.seulement_apres = _groupes([e for e in soumis if e.outil.revient and not e.outil.vu])
+        self.en_france = self.scan["region_mesuree"].startswith("FR")
+
+    @property
+    def cas(self):
+        if self.scan is not None:
+            return "complet" if self.theme else "prospect"
+        return "protegee" if self.raison == "protegee" else "theme"
+
+    @property
+    def reste(self):
+        if self.sections["a-corriger"]:
+            return "corrections"
+        return "points" if self.sections["a-confirmer"] or self.a_identifier else "rien"
+
+    def nombre_de_pages(self):
+        return _accord(len(self.pages), "page", "pages")
+
+    def ou(self, roles):
+        """« Sur les 4 pages », ou la liste des pages."""
+        if len(self.pages) > 1 and set(roles) >= set(self.pages):
+            return f"Sur les {len(self.pages)} pages"
+        return ", ".join(NOMS_PAGES[r] for r in visite.ROLES if r in roles)
+
+
+# ---------- tête du rapport ----------
+
+def _il_reste(r):
+    confirmer, identifier = len(r.sections["a-confirmer"]), len(r.a_identifier)
+    points = ([_accord(confirmer, "point à confirmer", "points à confirmer")] if confirmer else []) + (
+        [_accord(identifier, "service à identifier", "services à identifier")] if identifier else [])
+    return [f"Il reste {' et '.join(points)}."] if points else []
+
+
+def _resume_theme(r):
+    n = len(r.a_corriger)
+    if not n:
+        return " ".join([catalogue.RESUME_ZERO] + _il_reste(r))
+    return _accord(n, "outil de suivi est prévu", "outils de suivi sont prévus") + (
+        " pour se déclencher avant l'accord du visiteur.")
+
+
+def _resume_visite(r):
+    n = len(r.actifs)
+    if n:
+        phrases = [_accord(n, "outil de suivi se déclenche", "outils de suivi se déclenchent")
+                   + " avant l'accord du visiteur."]
+        if reviennent := sum(map(_revient, r.actifs)):
+            phrases.append(_accord(reviennent, "revient", "reviennent") + " même après un refus.")
     else:
-        vus = [e for e in etats if outils.concerne(e) and e.outil.visite and e.outil.visite.pages]
-        comptes = _compter(vus)
-        phrases = [_accord(comptes, catalogue.RESUME_VISITE_UN, catalogue.RESUME_VISITE_PLUSIEURS) if comptes
-                   else catalogue.RESUME_VISITE_ZERO]
-    a_corriger = [e for e in etats if e.section == "a-corriger" and not e.outil.constat]
-    manuels = sum(e.outil.manuelle is not None for e in a_corriger)
-    theme = sum(bool(e.outil.lignes) and e not in vus for e in a_corriger)
-    partages = [e for e in vus if e.outil.visite.ambigue]
-    if partages:  # la balise commune a été comptée une fois au plus : les autres lignes restent celles du thème
-        comptee = comptes - sum(not e.outil.visite.ambigue for e in vus)
-        theme += max(0, sum(e.section == "a-corriger" for e in partages) - comptee)
-    if theme:
-        phrases.append(_accord(theme, catalogue.RESTE_THEME_UN, catalogue.RESTE_THEME_PLUSIEURS))
-    if manuels:
-        phrases.append(_accord(manuels, catalogue.RESTE_MANUEL_UN, catalogue.RESTE_MANUEL_PLUSIEURS))
-    return riche(" ".join(phrases))
+        ou = f"les {len(r.pages)} pages visitées" if len(r.pages) > 1 else "la page visitée"
+        phrases = [f"Aucun outil de suivi ne s'est déclenché avant l'accord du visiteur sur {ou}."]
+    if r.seulement_apres:
+        phrases.append(_accord(len(r.seulement_apres), "outil apparaît", "outils apparaissent")
+                       + " seulement après un refus.")
+    non_vus = [e for e in r.a_corriger if not e.outil.vu and not e.outil.revient]
+    manuels = sum(e.outil.manuelle is not None for e in non_vus)
+    for combien, un, plusieurs in ((manuels, "constaté manuellement", "constatés manuellement"),
+                                   (len(non_vus) - manuels, *["à corriger dans votre thème"] * 2)):
+        if combien:
+            debut = "S'y ajoute" if combien == 1 else "S'y ajoutent"
+            phrases.append(f"{debut} {_accord(combien, 'outil ' + un, 'outils ' + plusieurs)}.")
+    return " ".join(phrases + ([] if n else _il_reste(r)))
 
 
-def _page_par_page(etats, scan):
-    if scan["phases"]["avant_consentement"]["statut"] != "fait":
+def _puces(groupes, bon=lambda g: False):
+    if not groupes:
         return ""
-    lignes = []
-    for p in scan["pages_visitees"]:
+    lis = "".join(f'<li class="{"bon" if bon(g) else ""}">{COCHE if bon(g) else ""}'
+                  f"<span>{html.escape(_nom_court(g))}</span></li>" for g in groupes)
+    return f'<ul class="puces">{lis}</ul>'
+
+
+def _carte(intitule, gros, corps=""):
+    return f'<li class="carte">{_p("lab", intitule)}{_p("gros", gros)}{corps}</li>'
+
+
+def _liste_cartes(classe, cartes):
+    return f'<ol class="etapes {classe}">\n' + "\n".join(cartes) + "\n</ol>"
+
+
+def _exterieurs(n):
+    return "et " + _accord(n, "service extérieur", "services extérieurs") + " à identifier" if n else ""
+
+
+def _carte_bandeau(r):
+    bandeau, constat = r.scan["bandeau"], r.constat
+    ecarte = constat is not None and constat.section not in ("a-corriger", "a-confirmer")
+    if bandeau["statut"] != "fait" or bandeau["detecte"] is None or (ecarte and not bandeau["detecte"]):
+        return "Vérifié à part" if ecarte else "Non testé", _metas("La visite n'a pas pu vérifier votre bandeau.")
+    if not bandeau["detecte"]:
+        if any(p["statut"] == "echec" for p in r.scan["pages_visitees"]):
+            return "Aucun bandeau vu sur les pages visitées", _metas(
+                "Une page au moins n'a pas pu s'ouvrir : le bandeau s'y affiche peut-être.")
+        return "Aucun bandeau affiché", _metas("Le visiteur ne peut ni accepter ni refuser.")
+    page = bandeau["page"]
+    ou = f"Il est apparu sur la page « {NOMS_PAGES[page]} »." if page not in (None, "accueil") else ""
+    if bandeau["refus_premier_niveau"]:
+        return "Le refus est proposé", DESSIN_BANDEAU + _metas("« Refuser » est visible dès le premier écran.", ou)
+    if bandeau["refus_premier_niveau"] is False and not ecarte:
+        return "Le refus n'est pas visible dès le premier écran (à vérifier)", _metas(ou)
+    return "Un bandeau s'affiche", _metas(ou)
+
+
+def _carte_refus(r):
+    if not r.refus_teste:
+        if r.scan["bandeau"]["detecte"] is False:
+            return "Non testé", _metas("Sans bandeau, la visite n'a pas pu refuser.")
+        return "Non testé", _metas("La visite n'a pas pu refuser les cookies.")
+    suivis = sorted(r.actifs + r.seulement_apres, key=lambda g: (not _revient(g), not _contacte(g)))
+    n, contactes = sum(map(_revient, suivis)), sum(map(_contacte, suivis))
+
+    def bon(g):
+        return not _revient(g) and not _contacte(g)
+
+    contact = _accord(contactes, "outil est encore contacté, sans cookie.",
+                      "outils sont encore contactés, sans cookie.") if contactes else ""
+    coche = "La coche signale les outils qui ne reviennent pas." if any(map(bon, suivis)) else ""
+    services = [[e] for e in r.a_identifier]  # comptés à part, mais dits : sinon l'étape rassurerait à tort
+    reviennent, joints = sum(map(_revient, services)), sum(map(_contacte, services))
+    phrases = [_accord(reviennent, "service à identifier revient.", "services à identifier reviennent.") if reviennent else "",
+               _accord(joints, "service à identifier est encore contacté, sans cookie.",
+                       "services à identifier sont encore contactés, sans cookie.") if joints else ""]
+    aucun = "Aucun outil identifié ne revient" if reviennent else "Aucun outil ne revient"
+    return (_accord(n, "outil revient", "outils reviennent") if n else aucun,
+            _puces(suivis, bon) + _metas(contact, coche, *phrases))
+
+
+def _parcours_visite(r):
+    n, pages = len(r.actifs), r.nombre_de_pages()
+    identifier = sum(e.outil.vu for e in r.a_identifier)
+    revoit = f"les {pages}" if len(r.pages) > 1 else "la page"
+    return _liste_cartes("parcours", [
+        _carte(f"1 · Un visiteur parcourt {pages}", _accord(n, "outil actif", "outils actifs") if n else "Aucun outil actif",
+               _puces(r.actifs) + _metas(_exterieurs(identifier))),
+        _carte("2 · Votre bandeau s'affiche", *_carte_bandeau(r)),
+        _carte(f"3 · Il refuse et revoit {revoit}", *_carte_refus(r))])
+
+
+def _parcours_theme(r):
+    n = len(r.a_corriger)
+    attendent = [e for e in r.sections["deja-en-regle"] if e.situation in ("attend", "clic") and e.verdict != "exempte"
+                 and not e.outil.annexe]
+    confirmer = len(r.sections["a-confirmer"])
+    absente = catalogue.VISITE_ABSENTE[r.raison]
+    return _liste_cartes("parcours", [
+        _carte("Dans votre thème", _accord(n, "n'attend pas", "n'attendent pas") if n else "Aucun outil sans attente",
+               _puces([[e] for e in r.a_corriger]) + _metas(_exterieurs(len(r.a_identifier)))),
+        _carte("Dans votre thème", _accord(len(attendent), "attend", "attendent") if attendent else "Aucun outil en attente",
+               _puces([[e] for e in attendent], lambda g: True)
+               + _metas("et " + _accord(confirmer, "point", "points") + " à confirmer" if confirmer else "")),
+        _carte("Visite de la boutique", "Pas encore faite", _metas(absente.etape))])
+
+
+def _page_par_page(r):
+    cartes = []
+    for p in r.scan["pages_visitees"]:
+        role, corps = p["role"], ""
         if p["statut"] == "fait":
-            n = _compter([e for e in etats if outils.concerne(e) and e.outil.visite and p["role"] in e.outil.visite.pages])
-            texte = f"{n} outil{'s' if n > 1 else ''}" if n else "aucun outil"
-        elif p["statut"] == "sans_objet":
-            texte = "aucune trouvée"
+            ici = _groupes([e for e in r.vus if role in e.outil.visite.pages])
+            identifier = sum(e.outil.vu and role in e.outil.visite.pages for e in r.a_identifier)
+            gros = _accord(len(ici), "outil", "outils") if ici else "Aucun outil de suivi observé"
+            corps = _puces(ici) + _metas(f"+ {identifier} à identifier" if identifier else "")
+        elif p["statut"] == "sans_objet" and role in ("collection", "produit"):
+            gros = f"Aucune {NOMS_PAGES[role].lower()} trouvée"
         else:
-            texte = "non visité" if p["role"] == "panier" else "non visitée"
-        lignes.append(f"<li>{visite.LIBELLES_PAGES[p['role']]} : {texte}</li>")
-    return '<ul class="pages">\n' + "\n".join(lignes) + "\n</ul>"
+            gros = "N'a pas pu être ouverte"
+        cartes.append(_carte(NOMS_PAGES[role], gros, corps))
+    return ('<section class="par-page">\n<h2>Avant son accord, page par page</h2>\n' + _liste_cartes("pages", cartes)
+            + "\n</section>")
 
 
-def _refus(etats, vue):
-    """Le refus est-il respecté ? None si le constat du bandeau a été écarté (faux positif)."""
-    constat = next((e for e in etats if e.outil.constat), None)
-    if constat and constat.section == "faux":
-        return None
-    bandeau, apres = vue.scan["bandeau"], vue.scan["phases"]["apres_refus"]
-    if apres["statut"] != "fait":
-        if bandeau["statut"] == "fait" and bandeau["detecte"] is False:
-            return catalogue.REFUS_AUCUN_BANDEAU
-        return catalogue.REFUS_ABSENT if constat and constat.outil.constat == "sans_refus" else catalogue.REFUS_NON_TESTE
-    soumis = [e for e in etats if outils.concerne(e) and e.outil.visite]
-    if n := _compter([e for e in soumis if e.outil.visite.revient]):
-        return _accord(n, catalogue.REFUS_IGNORE_UN, catalogue.REFUS_IGNORE_PLUSIEURS)
-    if n := _compter([e for e in soumis if e.outil.visite.contacte]):
-        return _accord(n, catalogue.REFUS_CONTACT_UN, catalogue.REFUS_CONTACT_PLUSIEURS)
-    return catalogue.REFUS_RESPECTE
+def _examine(r):
+    def ligne(fait, titre, texte):
+        return f"<li>{COCHE if fait else TIRET}<div><strong>{titre}</strong><span>{typo(texte)}</span></div></li>"
+
+    if r.scan is None:
+        visite_ = ligne(False, "Visite de la boutique", catalogue.VISITE_ABSENTE[r.raison].examen)
+    else:
+        noms = [NOMS_PAGES[p].lower() for p in r.pages]
+        liste = " et ".join([", ".join(noms[:-1]), noms[-1]] if len(noms) > 1 else noms)
+        lieu = " depuis la France" if r.en_france else ""
+        visite_ = ligne(True, "Visite de la boutique",
+                        f"{liste[:1].upper()}{liste[1:]}, ouvert{'s' if len(noms) > 1 else ''} le "
+                        f"{date_lettres(r.entree.date_visite)}{lieu} comme un nouveau visiteur.")
+    theme = ligne(r.theme, "Code du thème", "Examiné, tel que vous me l'avez transmis." if r.theme
+                  else "Non examiné : je n'ai pas votre thème.")
+    incomplet = ""
+    if r.theme and (n := len(r.entree.analyse["non_analyses"])):
+        incomplet = "\n" + _p("incomplet", (catalogue.INCOMPLET_UN if n == 1 else catalogue.INCOMPLET_PLUSIEURS).format(n=n))
+    return (f'<section class="examine">\n<h2>Ce que j\'ai examiné</h2>\n<ul class="bons">{theme}{visite_}</ul>{incomplet}\n'
+            "</section>")
 
 
-def _portee(theme, vue, echec):
-    if vue is None:
-        return catalogue.PORTEE + (" " + catalogue.PORTEE_SANS_VISITE[echec["raison"]] if echec else "")
-    phrases = [catalogue.PORTEE_THEME_ET_VISITE if theme else catalogue.PORTEE_VISITE_SEULE, catalogue.PORTEE_PAGES]
-    manquantes = [visite.LIBELLES_PAGES[p["role"]].lower() for p in vue.scan["pages_visitees"] if p["statut"] != "fait"]
-    if manquantes:
-        phrases.append(catalogue.PORTEE_PAGES_MANQUANTES.format(pages=", ".join(manquantes)))
-    return " ".join(phrases + [catalogue.PORTEE_PIXELS, catalogue.PORTEE_JURIDIQUE])
+# ---------- fiches ----------
+
+def _cellule(colonne, etat, precision=""):
+    mot, genre = etat
+    signe = {0: "<i></i>", 1: COCHE, 2: ""}[genre]
+    petit = f"<small>{typo(precision)}</small>" if precision else ""
+    return (f'<td data-l="{html.escape(colonne)}"><span class="e e{genre}">{signe}<span>{typo(mot)}</span></span>{petit}'
+            "</td>")
+
+
+def _etat_avant(o):
+    if o.manuelle:
+        return {"avant": ACTIF, "confirmer": ("À vérifier", 2), "attend": ("Attend l'accord", 1), "clic": CLIC}[o.situation]
+    return ACTIF if o.vu else PAS_OBSERVE
+
+
+def _etat_apres(o, r):
+    if not r.refus_teste or o.manuelle:
+        return NON_TESTE
+    if o.revient:
+        return REVIENT if o.vu else DEPOSE
+    if not o.visite:
+        return PAS_OBSERVE
+    return CONTACTE if o.visite.contacte else NE_REVIENT_PAS
+
+
+def _ligne_outil(e, r, avec_refus):
+    o = e.outil
+    a_la_main = "constaté manuellement" if o.manuelle else ""
+    description = f"<small>{typo(e.description)}</small>" if e.description else ""
+    cellules = []
+    if r.theme:
+        sans_visite = r.scan is None
+        etat = ETATS_THEME[o.situation if o.manuelle and sans_visite else o.situation_theme]
+        cellules.append(_cellule("Dans le thème", etat, a_la_main if sans_visite else ""))
+    if r.scan is not None:
+        cellules.append(_cellule("Avant l'accord", _etat_avant(o), a_la_main or (r.ou(o.visite.pages) if o.vu else "")))
+        if avec_refus:
+            cellules.append(_cellule("Après un refus", _etat_apres(o, r)))
+    return f'<tr><th scope="row">{_nom(e.nom)}{description}</th>{"".join(cellules)}</tr>'
+
+
+def _tableau(etats, r):
+    avec_refus = r.scan is not None and any(e.outil.vu or e.outil.revient for e in etats)
+    titres = ["Outil"] + (["Dans le thème"] if r.theme else []) + (["Avant l'accord"] if r.scan is not None else []) + (
+        ["Après un refus"] if avec_refus else [])
+    tetes = "".join(f'<th scope="col">{html.escape(t)}</th>' for t in titres)
+    lignes = "\n".join(_ligne_outil(e, r, avec_refus) for e in etats)
+    notes = []
+    if r.scan is not None and any(e.outil.non_vu for e in etats):
+        ou = "les " + r.nombre_de_pages() + " visitées" if len(r.pages) > 1 else "la page visitée"
+        notes.append(f"Présent dans votre thème, mais pas observé sur {ou}. Il peut se déclencher sur une autre page.")
+    if any(e.outil.visite and e.outil.visite.ambigue and e.outil.vu for e in etats):
+        notes.append("Google Tag Manager et Google Analytics 4 partagent la même balise Google : la visite ne dit pas "
+                     "lequel des deux elle a vu.")
+    return f"<table>\n<thead><tr>{tetes}</tr></thead>\n<tbody>\n{lignes}\n</tbody>\n</table>" + _metas(*notes)
+
+
+def _fiche(numero, etats, r, estimation):
+    e = etats[0]
+    if e.outil.constat:
+        titre, detection = e.nom, f"<p>{_nom(e.nom)}</p>\n<p>{typo(e.description)}</p>"
+    else:
+        titre = e.nom if _a_part(e) else catalogue.CATEGORIES[e.categorie].libelle
+        detection = _tableau(etats, r)
+    blocs = [("Pourquoi c'est un risque", f'<p class="texte">{riche(e.pourquoi)}</p>'),
+             ("Solution proposée", f'<p class="texte">{riche(e.que_faire)}</p>')]
+    if estimation:
+        blocs.append(("Estimation", _p("stat", estimation) + _metas("Mise en place et vérification finale.")))
+    corps = "".join(f'<div>{_p("lab", f"[ {t} ]")}{c}</div>' for t, c in blocs)
+    priorite = catalogue.LIBELLES_PRIORITE[e.priorite].lower()
+    return (f'<article class="outil feuille">\n<header><h3>{html.escape(titre)}</h3>'
+            f'<p class="lab">Point {numero:02} · Priorité {priorite}</p></header>\n{_p("lab", "[ Détection ]")}\n{detection}\n'
+            f'<div class="blocs{" trois" if estimation else ""}">{corps}</div>\n</article>')
+
+
+def _a_part(e):
+    """Un texte personnalisé ne vaut que pour son outil : il a sa propre fiche."""
+    return e.pourquoi_perso or e.que_faire_perso
+
+
+def _en_fiches(etats):
+    """Une fiche par famille et par priorité ; le constat du bandeau d'abord."""
+    fiches = {}
+    for e in etats:
+        cle = (e.outil.constat is None, outils.RANG_PRIORITE[e.priorite], ORDRE_FAMILLES.index(e.categorie), _a_part(e),
+               e.outil.cle if _a_part(e) else "")
+        fiches.setdefault(cle, []).append(e)
+    return [fiches[cle] for cle in sorted(fiches)]
+
+
+def _ligne_en_regle(e, r):
+    o = e.outil
+    if e.verdict == "exempte":
+        phrases = [catalogue.MENTION_EXEMPTE]
+    elif o.constat or o.annexe:
+        phrases = []
+    else:
+        etat = o.situation if o.manuelle else o.situation_theme
+        phrases = [ETATS_THEME[etat][0] + (", constaté manuellement" if o.manuelle else "")] if etat in (
+            "attend", "clic", "confirmer") else []
+        if r.scan is not None and not o.manuelle and not o.visite:
+            ou = f"les {r.nombre_de_pages()}" if len(r.pages) > 1 else "la page visitée"
+            phrases.append(f"Pas observé avant l'accord sur {ou}")
+    textes = "".join(f"<span>{typo(p)}.</span>" for p in phrases)
+    if e.pourquoi_perso:
+        textes += f'<span class="texte">{riche(e.pourquoi)}</span>'
+    if e.que_faire_perso:
+        textes += f'<span class="texte">{riche(e.que_faire)}</span>'
+    return f"<li>{COCHE}<div>{_nom(e.nom)}{textes}</div></li>"
+
+
+def _bandeau_en_ordre(r):
+    if r.scan is None or not (r.scan["bandeau"]["detecte"] and r.scan["bandeau"]["refus_premier_niveau"]):
+        return []
+    lieu = "pour un visiteur en France " if r.en_france else ""
+    return [f"<li>{COCHE}<div>{_nom('Votre bandeau cookies')}<span>"
+            + typo(f"Il s'affiche {lieu}et propose « Refuser » dès le premier écran.") + "</span></div></li>"]
+
+
+def _ligne_annexe(e):
+    fin = "Rien à faire." if e.categorie == "bandeau" else "Rien d'obligatoire."
+    texte = riche(e.pourquoi) if e.pourquoi_perso else typo(e.description)
+    return f'<p class="technique">{_nom(e.nom)}{typo(" :")} {texte} {fin}</p>'
+
+
+def _sections(r):
+    numero, estimees, res = 0, set(), []
+    for cle, titre in SECTIONS:
+        etats = r.sections[cle]
+        if cle == "deja-en-regle":
+            lignes = _bandeau_en_ordre(r) + [_ligne_en_regle(e, r) for e in etats]
+            corps = '<ul class="bons">\n' + "\n".join(lignes) + "\n</ul>" if lignes else ""
+        elif cle == "annexe":
+            corps = "\n".join(map(_ligne_annexe, etats))
+        else:
+            fiches = []
+            for groupe in _en_fiches(etats):
+                numero, famille = numero + 1, groupe[0].categorie
+                estimation = r.ann["estimations"].get(famille) if famille not in estimees else None
+                estimees.add(famille)
+                fiches.append(_fiche(numero, groupe, r, estimation))
+            corps = "\n".join(fiches)
+        res.append(f'<section class="{cle}">\n<h2>{titre}</h2>\n{corps}\n</section>' if corps else "")
+    return res
+
+
+# ---------- fin du rapport ----------
+
+def etape_par_defaut(entree, ann, vue, echec):
+    """Texte proposé pour « Prochaine étape », selon les sources du rapport et ce qu'il reste à faire."""
+    r = Rapport(entree, ann, vue, echec)
+    return catalogue.PROCHAINES_ETAPES[r.cas, r.reste]
+
+
+def _prochaine_etape(r):
+    texte = r.ann["rapport"].get("prochaine_etape") or catalogue.PROCHAINES_ETAPES[r.cas, r.reste]
+    paragraphes = "\n".join(f"<p>{riche(l)}</p>" for l in texte.split("\n") if l.strip())
+    return f'<section class="prochaine-etape">\n<h2>Prochaine étape</h2>\n{paragraphes}\n</section>'
+
+
+def _limites(r):
+    if r.scan is None:
+        phrases = list(catalogue.LIMITES_THEME)
+    else:
+        phrases = [catalogue.LIMITE_PIXELS, catalogue.LIMITE_PAGES]
+        manquantes = [visite.LIBELLES_PAGES[p["role"]].lower() for p in r.scan["pages_visitees"] if p["statut"] != "fait"]
+        if manquantes:
+            modele = catalogue.LIMITE_PAGE_MANQUANTE if len(manquantes) == 1 else catalogue.LIMITE_PAGES_MANQUANTES
+            phrases.append(modele.format(pages=", ".join(manquantes)))
+        if not r.theme:
+            phrases.append(catalogue.LIMITE_SANS_THEME)
+        if r.refus_teste:
+            phrases.append(catalogue.LIMITE_REFUS)
+    lis = "\n".join(f"<li>{typo(p)}</li>" for p in phrases + [catalogue.LIMITE_JURIDIQUE])
+    return f'<section class="limites">\n<h2>Ce que ce diagnostic ne couvre pas</h2>\n<ul>\n{lis}\n</ul>\n</section>'
 
 
 def document_client(entree, ann, avertissement=None, navigation=True, vue=None, echec=None):
     """Page client complète. navigation=False pour l'export : même <main>, sans le bandeau de l'aperçu.
     `vue` : la visite, si elle est lisible ; `echec` : contenu de visite-impossible.json."""
-    r, a = entree.rapport, entree.analyse
-    scan = vue.scan if vue is not None else None
-    tous = outils.etats(a, ann, vue)
-    etats = [e for e in tous if e.section != "faux"]
-    par_section = {cle: [e for e in etats if e.section == cle] for cle, _ in SECTIONS}
-    boutique = re.sub(r"(?i)^https?://", "", r["boutique"].strip()).rstrip("/")
-    corps = ["<h1>Diagnostic cookies et traceurs</h1>"]
-    if ann["rapport"].get("realise_par"):
-        corps.append(f'<p class="realise">Réalisé par {html.escape(ann["rapport"]["realise_par"])}</p>')
-    corps.append(f'<p class="boutique">{html.escape(boutique)}</p>')
-    corps.append(f'<p class="date">Analyse du {date_lettres(r["date"])}</p>')
-    if vue is None:
-        corps.append(f'<p class="resume">{resume(len(par_section["a-corriger"]))}</p>')
-    else:
-        lieu = ", vue depuis la France" if scan["region_mesuree"].startswith("FR") else ""
-        corps.append(f'<p class="date-visite">Visite de la boutique du {html.escape(date_lettres(scan["date"]))}{lieu}</p>')
-        corps.append(f'<p class="resume">{_resume_visite(etats, vue)}</p>')
-        corps.append(_page_par_page(etats, scan))
-        refus = _refus(tous, vue)
-        if refus:
-            corps.append(f'<p class="refus">{riche(refus)}</p>')
-    if a is not None and a["non_analyses"]:
-        texte = _accord(len(a["non_analyses"]), catalogue.INCOMPLET_UN, catalogue.INCOMPLET_PLUSIEURS)
-        corps.append(f'<p class="incomplet">{html.escape(texte)}</p>')
-    if ann["rapport"].get("conclusion"):
-        corps.append(f'<p class="conclusion texte">{riche(ann["rapport"]["conclusion"])}</p>')
-    for cle, titre in SECTIONS:
-        if par_section[cle]:
-            corps.append(f'<section class="{cle}">\n<h2>{titre}</h2>\n'
-                         + "\n".join(_article(e, scan) for e in par_section[cle]) + "\n</section>")
-    etape = ann["rapport"].get("prochaine_etape") or catalogue.PROCHAINE_ETAPE
-    corps.append(f'<section class="prochaine-etape">\n<h2>Prochaine étape</h2>\n<p class="texte">{riche(etape)}</p>\n'
-                 "</section>")
-    corps.append(f'<p class="portee">{html.escape(_portee(a is not None, vue, echec))}</p>')
+    r = Rapport(entree, ann, vue, echec)
+    rapport, textes = entree.rapport, ann["rapport"]
+    boutique = re.sub(r"(?i)^https?://", "", rapport["boutique"].strip()).rstrip("/")
+    intro = ["<h1>Diagnostic cookies et traceurs</h1>", _p("resume", _resume_theme(r) if vue is None else _resume_visite(r))]
+    if textes.get("conclusion"):
+        intro.append(f'<p class="conclusion texte">{riche(textes["conclusion"])}</p>')
+    if textes.get("realise_par"):
+        intro.append(_p("realise", f"Réalisé par {textes['realise_par']}"))
+    *points, annexe = _sections(r)
+    corps = [
+        f'<header class="tete">{charte.LOGO}<p class="lab"><span class="boutique">{html.escape(boutique)}</span><br>'
+        f"{date_lettres(rapport['date'])}</p></header>",
+        '<div class="intro">\n' + "\n".join(intro) + "\n</div>",
+        _parcours_theme(r) if vue is None else _parcours_visite(r) + "\n" + _page_par_page(r),
+        _examine(r), *points, _prochaine_etape(r), _limites(r), annexe,
+        "<footer><p>Amer Web. L'analyse qui fait le point sur votre boutique.</p></footer>"]
     nav = ""
     if navigation:
         alerte = (f'\n<p class="alerte">annotations illisibles : {html.escape(avertissement)}</p>'
                   if avertissement else "")
         nav = f'<div class="ecran">\n<p>Fermez cet onglet pour revenir au rapport.</p>{alerte}\n</div>\n'
     return ('<!doctype html>\n<html lang="fr">\n<head>\n<meta charset="utf-8">\n'
+            '<meta name="viewport" content="width=device-width, initial-scale=1">\n'
             "<title>Diagnostic cookies et traceurs</title>\n"
-            f"<style>{CSS}</style>\n</head>\n<body>\n{nav}<main>\n" + "\n".join(c for c in corps if c) + "\n</main>\n</body>\n</html>\n")
+            f"<style>\n{charte.CSS}</style>\n</head>\n<body>\n{nav}<main>\n" + "\n".join(c for c in corps if c)
+            + "\n</main>\n</body>\n</html>\n")

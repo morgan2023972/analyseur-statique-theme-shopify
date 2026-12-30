@@ -7,6 +7,7 @@ La table NOMS_SCANNER est la seule correspondance entre les noms du scanner et c
 import re
 import unicodedata
 from dataclasses import dataclass, field
+from datetime import datetime, timezone
 from urllib.parse import urlsplit
 
 from ..model import BIBLIOTHEQUE, CMP_COOKIEBOT, CMP_ONETRUST, GOOGLE_ADS, GOOGLE_NON_IDENTIFIE, INCONNU
@@ -19,8 +20,8 @@ BANDEAUX = {"onetrust": "OneTrust", "pandectes": "Pandectes", "cookiebot": "Cook
             "shopify_natif": "bandeau de Shopify", "inconnu": "type non reconnu"}
 CONSTATS = {
     "refus_absent_premier_niveau": "Le bandeau ne permet pas de refuser dès le premier écran (à vérifier).",
-    "aucun_bandeau_pays": "Aucun bandeau n'est affiché aux visiteurs de ce pays, alors que des services tiers sont "
-                          "contactés.",
+    "aucun_bandeau_pays": "Aucun bandeau n'est affiché aux visiteurs de ce pays, alors que des outils de suivi ou des "
+                          "services extérieurs sont actifs.",
 }
 
 # Nom donné par le scanner -> nom de l'analyseur, ou nom d'une entrée de catalogue.VISITE.
@@ -34,6 +35,7 @@ NOMS_SCANNER = {
     "Microsoft Clarity": "Clarity",
     "Contentsquare": "Contentsquare",
     "Klaviyo": "Klaviyo",
+    **{nom: nom for nom in ("Criteo OneTag", "Hotjar", "Pinterest", "Reddit Pixel", "Snapchat Pixel", "Taboola Pixel")},
     INCONNU: INCONNU,
     "Cookiebot": CMP_COOKIEBOT,
     "OneTrust": CMP_ONETRUST,
@@ -199,6 +201,23 @@ def meme_boutique(boutique, url):
         return hote(completer_adresse(boutique)) == hote(url)
     nom = _lettres(boutique)
     return bool(nom) and nom in _lettres(hote(url))
+
+
+# ---------- date ----------
+
+def date_locale(texte, importee, fuseau=None):
+    """Date d'une visite à l'heure de ce poste (`fuseau` : pour les tests). Une date qui porte son décalage est
+    convertie. Sans décalage, une visite importée vient du serveur, à l'heure UTC ; une visite lancée d'ici est déjà à
+    l'heure du poste. Une date illisible est rendue telle quelle."""
+    try:
+        d = datetime.fromisoformat(texte)
+        if d.tzinfo is None:
+            if not importee:
+                return texte
+            d = d.replace(tzinfo=timezone.utc)
+        return d.astimezone(fuseau).replace(tzinfo=None).isoformat(timespec="seconds")
+    except (ValueError, OverflowError, OSError):
+        return texte
 
 
 # ---------- visite impossible ----------
