@@ -193,7 +193,7 @@ def test_outil_a_corriger_constate_a_la_main(s, faux):
 def test_balise_google_commune_un_seul_outil(s, faux):
     from test_web_v40 import GA4, GTM, fusionne
     d = fusionne(s, [dict(GTM), dict(GA4)], visite=visite(
-        [requete("www.googletagmanager.com", "Google (balise non identifiée)", ["accueil"])]))
+        [requete("www.googletagmanager.com", "Google Tag Manager", ["accueil"])]))
     outil, = donnees(s, d, faux)["avant"]
     assert outil == {"nom": "Balise Google", "description": "Google Tag Manager ou Google Analytics 4."}
 
