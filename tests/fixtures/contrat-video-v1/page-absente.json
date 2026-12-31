@@ -1,0 +1,47 @@
+{
+  "schema": "video-v1",
+  "boutique": "atelier-rive-claire.example",
+  "date": "22 décembre 2026",
+  "fictif": true,
+  "verifications": {
+    "theme": "non_fait",
+    "avant": "fait",
+    "refus": "fait"
+  },
+  "pages": {
+    "visitees": 3,
+    "non_visitees": [
+      "collection"
+    ]
+  },
+  "avant": [
+    {
+      "nom": "Pixel Meta",
+      "description": "Mesure et ciblage de vos publicités Facebook et Instagram."
+    },
+    {
+      "nom": "Pixel TikTok",
+      "description": "Mesure et ciblage de vos publicités TikTok."
+    },
+    {
+      "nom": "Google Analytics",
+      "description": "Statistiques de visite de Google."
+    },
+    {
+      "nom": "Klaviyo",
+      "description": "Suivi de navigation pour vos e-mails et relances de panier."
+    }
+  ],
+  "apres_refus": {
+    "reviennent": [
+      "Pixel Meta",
+      "Google Analytics"
+    ],
+    "contactes": 0,
+    "services": 1
+  },
+  "autres_a_corriger": 0,
+  "a_confirmer": 0,
+  "bandeau_a_confirmer": false,
+  "a_identifier": 0
+}
