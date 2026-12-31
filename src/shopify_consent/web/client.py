@@ -21,8 +21,8 @@ SANS_ATTENTE, ATTEND, CLIC = ("Présent, n'attend pas l'accord", 0), ("Présent,
     "Se lance au clic du visiteur", 1)
 A_VERIFIER, ABSENT = ("Présent, déclenchement à vérifier", 2), ("Pas dans le thème", 2)
 ACTIF, PAS_OBSERVE = ("Actif", 0), ("Pas observé", 2)
-REVIENT, DEPOSE = ("Revient", 0), ("Dépose un cookie", 0)
-CONTACTE, NE_REVIENT_PAS, NON_TESTE = ("Encore contacté, sans cookie", 2), ("Ne revient pas", 1), ("Non testé", 2)
+REVIENT, DEPOSE = ("Redépose un cookie", 0), ("Dépose un cookie", 0)
+CONTACTE, NE_REVIENT_PAS, NON_TESTE = ("Encore contacté, sans cookie", 0), ("Ne revient pas", 1), ("Non testé", 2)
 ETATS_THEME = {"avant": SANS_ATTENTE, "attend": ATTEND, "clic": CLIC, "confirmer": A_VERIFIER, None: ABSENT}
 
 COCHE = ('<svg class="ic" viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8.5l3.2 3.2L13 5" fill="none" '
@@ -166,8 +166,12 @@ def _resume_visite(r):
     if n:
         phrases = [_accord(n, "outil de suivi se déclenche", "outils de suivi se déclenchent")
                    + " avant l'accord du visiteur."]
-        if reviennent := sum(map(_revient, r.actifs)):
-            phrases.append(_accord(reviennent, "revient", "reviennent") + " même après un refus.")
+        revient, contacte = sum(map(_revient, r.actifs)), sum(map(_contacte, r.actifs))
+        suites = [_accord(revient, "redépose un cookie", "redéposent un cookie")] if revient else []
+        if contacte:
+            suites.append(_accord(contacte, "est encore contacté", "sont encore contactés") + ("" if revient else ", sans cookie"))
+        if r.refus_teste and suites:
+            phrases.append(f"Après un refus, {' et '.join(suites)}.")
     else:
         ou = f"les {len(r.pages)} pages visitées" if len(r.pages) > 1 else "la page visitée"
         phrases = [f"Aucun outil de suivi ne s'est déclenché avant l'accord du visiteur sur {ou}."]
@@ -228,23 +232,36 @@ def _carte_refus(r):
         if r.scan["bandeau"]["detecte"] is False:
             return "Non testé", _metas("Sans bandeau, la visite n'a pas pu refuser.")
         return "Non testé", _metas("La visite n'a pas pu refuser les cookies.")
-    suivis = sorted(r.actifs + r.seulement_apres, key=lambda g: (not _revient(g), not _contacte(g)))
-    n, contactes = sum(map(_revient, suivis)), sum(map(_contacte, suivis))
+    # Un groupe d'outils par état, chacun sous sa phrase : on lit d'un coup d'œil lequel reste actif.
+    etats = [
+        ([g for g in r.actifs if _revient(g)], "outil redépose un cookie", "outils redéposent un cookie"),
+        (r.seulement_apres, "outil dépose un cookie seulement après le refus",
+         "outils déposent un cookie seulement après le refus"),
+        ([g for g in r.actifs if _contacte(g)], "outil est encore contacté, sans cookie",
+         "outils sont encore contactés, sans cookie")]
+    blocs = [(_accord(len(groupes), un, plusieurs), _puces(groupes)) for groupes, un, plusieurs in etats if groupes]
+    calmes = [g for g in r.actifs if not _revient(g) and not _contacte(g)]
+    services = _services_apres(r)
+    if blocs and calmes:
+        blocs.append((_accord(len(calmes), "outil ne revient pas", "outils ne reviennent pas"), _puces(calmes, lambda g: True)))
+    elif not blocs:
+        identifie = " identifié" if any(e.outil.revient for e in r.a_identifier) else ""
+        blocs = [(f"Aucun outil{identifie} ne revient", _puces(calmes, lambda g: True))]
+    (gros, corps), *suite = blocs
+    return gros, corps + "".join(_p("gros suite", t) + c for t, c in suite) + _metas(*services)
 
-    def bon(g):
-        return not _revient(g) and not _contacte(g)
 
-    contact = _accord(contactes, "outil est encore contacté, sans cookie.",
-                      "outils sont encore contactés, sans cookie.") if contactes else ""
-    coche = "La coche signale les outils qui ne reviennent pas." if any(map(bon, suivis)) else ""
-    services = [[e] for e in r.a_identifier]  # comptés à part, mais dits : sinon l'étape rassurerait à tort
-    reviennent, joints = sum(map(_revient, services)), sum(map(_contacte, services))
-    phrases = [_accord(reviennent, "service à identifier revient.", "services à identifier reviennent.") if reviennent else "",
-               _accord(joints, "service à identifier est encore contacté, sans cookie.",
-                       "services à identifier sont encore contactés, sans cookie.") if joints else ""]
-    aucun = "Aucun outil identifié ne revient" if reviennent else "Aucun outil ne revient"
-    return (_accord(n, "outil revient", "outils reviennent") if n else aucun,
-            _puces(suivis, bon) + _metas(contact, coche, *phrases))
+def _services_apres(r):
+    """Les services à identifier sont comptés à part, mais dits : sinon l'étape rassurerait à tort."""
+    revient = [e for e in r.a_identifier if e.outil.revient]
+    redepose, nouveaux = sum(e.outil.vu for e in revient), sum(not e.outil.vu for e in revient)
+    contacte = sum(_contacte([e]) for e in r.a_identifier)
+    return [_accord(n, "service à identifier " + un, "services à identifier " + plusieurs) + "."
+            for n, un, plusieurs in ((redepose, "redépose un cookie", "redéposent un cookie"),
+                                     (nouveaux, "dépose un cookie seulement après le refus",
+                                      "déposent un cookie seulement après le refus"),
+                                     (contacte, "est encore contacté, sans cookie", "sont encore contactés, sans cookie"))
+            if n]
 
 
 def _parcours_visite(r):
@@ -368,7 +385,8 @@ def _tableau(etats, r):
     if any(e.outil.visite and e.outil.visite.ambigue and e.outil.vu for e in etats):
         notes.append("Google Tag Manager et Google Analytics 4 partagent la même balise Google : la visite ne dit pas "
                      "lequel des deux elle a vu.")
-    return f"<table>\n<thead><tr>{tetes}</tr></thead>\n<tbody>\n{lignes}\n</tbody>\n</table>" + _metas(*notes)
+    classe = "trois-etats" if r.theme and r.scan is not None else "etats"
+    return f'<table class="{classe}">\n<thead><tr>{tetes}</tr></thead>\n<tbody>\n{lignes}\n</tbody>\n</table>' + _metas(*notes)
 
 
 def _fiche(numero, etats, r, estimation):
@@ -429,8 +447,18 @@ def _bandeau_en_ordre(r):
     if r.scan is None or not (r.scan["bandeau"]["detecte"] and r.scan["bandeau"]["refus_premier_niveau"]):
         return []
     lieu = "pour un visiteur en France " if r.en_france else ""
+    mais = ""
+    if r.refus_teste:  # un refus proposé ne suffit pas s'il n'arrête pas les outils
+        outils_ = sum(_revient(g) or _contacte(g) for g in r.actifs) + len(r.seulement_apres)
+        services = sum(e.outil.revient or _contacte([e]) for e in r.a_identifier)
+        if outils_:
+            mais = " Mais un outil reste actif" if outils_ == 1 else " Mais des outils restent actifs"
+        elif services:
+            mais = (" Mais un service à identifier reste actif" if services == 1
+                    else " Mais des services à identifier restent actifs")
+        mais += " après un refus." if mais else ""
     return [f"<li>{COCHE}<div>{_nom('Votre bandeau cookies')}<span>"
-            + typo(f"Il s'affiche {lieu}et propose « Refuser » dès le premier écran.") + "</span></div></li>"]
+            + typo(f"Il s'affiche {lieu}et propose « Refuser » dès le premier écran.{mais}") + "</span></div></li>"]
 
 
 def _ligne_annexe(e):
@@ -485,8 +513,6 @@ def _limites(r):
             phrases.append(modele.format(pages=", ".join(manquantes)))
         if not r.theme:
             phrases.append(catalogue.LIMITE_SANS_THEME)
-        if r.refus_teste:
-            phrases.append(catalogue.LIMITE_REFUS)
     lis = "\n".join(f"<li>{typo(p)}</li>" for p in phrases + [catalogue.LIMITE_JURIDIQUE])
     return f'<section class="limites">\n<h2>Ce que ce diagnostic ne couvre pas</h2>\n<ul>\n{lis}\n</ul>\n</section>'
 
