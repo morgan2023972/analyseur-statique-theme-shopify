@@ -13,7 +13,7 @@ from pathlib import Path
 from . import client, exports, outils, scanner, stockage, visite
 
 DOSSIER_VOIX = "voix"  # <données>/voix/<clé>.wav ; facultatif, jamais créé par l'outil
-DUREE_MAX = 10 * 60  # secondes ; une vidéo se fabrique en une minute environ
+DUREE_MAX = 20 * 60  # secondes ; une minute en général, 7 mesurées sur un PC lent à court de mémoire
 BALISE_COMMUNE = "Google Tag Manager ou Google Analytics 4."  # le seul groupe de plusieurs outils : même ordre que le rapport
 TROP_ANCIEN = "scanner-boutique est trop ancien pour la vidéo : mettez-le à jour (voir README)"
 
@@ -122,7 +122,8 @@ class Videos:
             code, erreurs = self._executer([programme, *self.commande[1:], "video", str(entree), str(sortie), *voix])
             lignes = [l.strip() for l in erreurs.splitlines() if l.strip()]
             if code is None:
-                v.message = f"fabrication arrêtée après {DUREE_MAX // 60} minutes"
+                v.message = (f"fabrication arrêtée après {DUREE_MAX // 60} minutes : l'ordinateur manque sans doute de mémoire ; "
+                             "fermez les autres applications, puis recommencez")
             elif code != 0 or not sortie.is_file():
                 derniere = (lignes or ["aucun message"])[-1].removeprefix("erreur : ")
                 v.message = TROP_ANCIEN if "unrecognized arguments" in derniere else derniere
