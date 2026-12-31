@@ -299,6 +299,29 @@ def test_VC4_echec_du_scanner(s, faux, ordre, attendu):
     assert "Vidéo prête" in creer(s, d).lisible  # la place est rendue
 
 
+def test_VC5_ordinateur_lent_la_page_previent(s, faux):
+    """Mesuré sur un PC à 2 cœurs presque sans mémoire libre : 7 minutes."""
+    d = rive_claire(s)
+    faux.ordonner(attendre=True)
+    assert post_form(s, d, "video").status == 303
+    attente = get(s, base(d) + "/video")
+    faux.feu_vert()
+    assert "jusqu'à dix minutes" in attente.lisible and "fermez les autres applications" in attente.lisible
+    assert "Vidéo prête" in fin(s, d).lisible
+
+
+def test_VC5_duree_maximale(s, faux, monkeypatch):
+    from shopify_consent.web import video
+    assert video.DUREE_MAX == 20 * 60
+    monkeypatch.setattr(video, "DUREE_MAX", 1)
+    d = rive_claire(s)
+    faux.ordonner(attendre=True)
+    page = creer(s, d)
+    assert "Vidéo impossible" in page.lisible and "fabrication arrêtée après" in page.lisible
+    assert "fermez les autres applications, puis recommencez" in page.lisible
+    assert travaux(s) == []
+
+
 def test_VC4_scanner_absent(tmp_path):
     serveur, fil = demarrer(tmp_path, ["programme-inexistant-xyz"])
     try:
