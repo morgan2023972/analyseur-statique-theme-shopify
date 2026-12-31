@@ -57,6 +57,11 @@ def date_lettres(iso):
     return f"{'1er' if jour == 1 else jour} {MOIS[mois - 1]} {annee}"
 
 
+def nom_boutique(rapport):
+    """Adresse de la boutique telle qu'elle est affichée au client."""
+    return re.sub(r"(?i)^https?://", "", rapport["boutique"].strip()).rstrip("/")
+
+
 def _accord(n, un, plusieurs):
     return f"{n} {un if n == 1 else plusieurs}"
 
@@ -84,18 +89,18 @@ def _groupes(etats):
     return groupes
 
 
-def _nom_court(groupe):
+def nom_court(groupe):
     if len(groupe) > 1:
         return "Balise Google"
     return NOMS_COURTS.get(groupe[0].nom, groupe[0].nom)
 
 
-def _revient(groupe):
+def groupe_revient(groupe):
     return any(e.outil.revient for e in groupe)
 
 
-def _contacte(groupe):
-    return not _revient(groupe) and any(e.outil.visite and e.outil.visite.contacte for e in groupe)
+def groupe_contacte(groupe):
+    return not groupe_revient(groupe) and any(e.outil.visite and e.outil.visite.contacte for e in groupe)
 
 
 class Rapport:
@@ -166,7 +171,7 @@ def _resume_visite(r):
     if n:
         phrases = [_accord(n, "outil de suivi se déclenche", "outils de suivi se déclenchent")
                    + " avant l'accord du visiteur."]
-        revient, contacte = sum(map(_revient, r.actifs)), sum(map(_contacte, r.actifs))
+        revient, contacte = sum(map(groupe_revient, r.actifs)), sum(map(groupe_contacte, r.actifs))
         suites = [_accord(revient, "redépose un cookie", "redéposent un cookie")] if revient else []
         if contacte:
             suites.append(_accord(contacte, "est encore contacté", "sont encore contactés") + ("" if revient else ", sans cookie"))
@@ -192,7 +197,7 @@ def _puces(groupes, bon=lambda g: False):
     if not groupes:
         return ""
     lis = "".join(f'<li class="{"bon" if bon(g) else ""}">{COCHE if bon(g) else ""}'
-                  f"<span>{html.escape(_nom_court(g))}</span></li>" for g in groupes)
+                  f"<span>{html.escape(nom_court(g))}</span></li>" for g in groupes)
     return f'<ul class="puces">{lis}</ul>'
 
 
@@ -234,13 +239,13 @@ def _carte_refus(r):
         return "Non testé", _metas("La visite n'a pas pu refuser les cookies.")
     # Un groupe d'outils par état, chacun sous sa phrase : on lit d'un coup d'œil lequel reste actif.
     etats = [
-        ([g for g in r.actifs if _revient(g)], "outil redépose un cookie", "outils redéposent un cookie"),
+        ([g for g in r.actifs if groupe_revient(g)], "outil redépose un cookie", "outils redéposent un cookie"),
         (r.seulement_apres, "outil dépose un cookie seulement après le refus",
          "outils déposent un cookie seulement après le refus"),
-        ([g for g in r.actifs if _contacte(g)], "outil est encore contacté, sans cookie",
+        ([g for g in r.actifs if groupe_contacte(g)], "outil est encore contacté, sans cookie",
          "outils sont encore contactés, sans cookie")]
     blocs = [(_accord(len(groupes), un, plusieurs), _puces(groupes)) for groupes, un, plusieurs in etats if groupes]
-    calmes = [g for g in r.actifs if not _revient(g) and not _contacte(g)]
+    calmes = [g for g in r.actifs if not groupe_revient(g) and not groupe_contacte(g)]
     services = _services_apres(r)
     if blocs and calmes:
         blocs.append((_accord(len(calmes), "outil ne revient pas", "outils ne reviennent pas"), _puces(calmes, lambda g: True)))
@@ -255,7 +260,7 @@ def _services_apres(r):
     """Les services à identifier sont comptés à part, mais dits : sinon l'étape rassurerait à tort."""
     revient = [e for e in r.a_identifier if e.outil.revient]
     redepose, nouveaux = sum(e.outil.vu for e in revient), sum(not e.outil.vu for e in revient)
-    contacte = sum(_contacte([e]) for e in r.a_identifier)
+    contacte = sum(groupe_contacte([e]) for e in r.a_identifier)
     return [_accord(n, "service à identifier " + un, "services à identifier " + plusieurs) + "."
             for n, un, plusieurs in ((redepose, "redépose un cookie", "redéposent un cookie"),
                                      (nouveaux, "dépose un cookie seulement après le refus",
@@ -449,8 +454,8 @@ def _bandeau_en_ordre(r):
     lieu = "pour un visiteur en France " if r.en_france else ""
     mais = ""
     if r.refus_teste:  # un refus proposé ne suffit pas s'il n'arrête pas les outils
-        outils_ = sum(_revient(g) or _contacte(g) for g in r.actifs) + len(r.seulement_apres)
-        services = sum(e.outil.revient or _contacte([e]) for e in r.a_identifier)
+        outils_ = sum(groupe_revient(g) or groupe_contacte(g) for g in r.actifs) + len(r.seulement_apres)
+        services = sum(e.outil.revient or groupe_contacte([e]) for e in r.a_identifier)
         if outils_:
             mais = " Mais un outil reste actif" if outils_ == 1 else " Mais des outils restent actifs"
         elif services:
@@ -522,7 +527,7 @@ def document_client(entree, ann, avertissement=None, navigation=True, vue=None, 
     `vue` : la visite, si elle est lisible ; `echec` : contenu de visite-impossible.json."""
     r = Rapport(entree, ann, vue, echec)
     rapport, textes = entree.rapport, ann["rapport"]
-    boutique = re.sub(r"(?i)^https?://", "", rapport["boutique"].strip()).rstrip("/")
+    boutique = nom_boutique(rapport)
     intro = ["<h1>Diagnostic cookies et traceurs</h1>", _p("resume", _resume_theme(r) if vue is None else _resume_visite(r))]
     if textes.get("conclusion"):
         intro.append(f'<p class="conclusion texte">{riche(textes["conclusion"])}</p>')

@@ -1,10 +1,17 @@
-"""Exports de la version client : exports/client-AAAA-MM-JJ_HHMMSS.html, figés (jamais réécrits)."""
+"""Exports du rapport client, figés (jamais réécrits) : exports/client-AAAA-MM-JJ_HHMMSS.html et video-….mp4."""
 import os
 import re
 import secrets
 from pathlib import Path
 
-NOM_RE = re.compile(r"client-\d{4}-\d{2}-\d{2}_\d{6}(?:-\d+)?\.html")
+NOM_RE = re.compile(r"(?:client-\d{4}-\d{2}-\d{2}_\d{6}(?:-\d+)?\.html|video-\d{4}-\d{2}-\d{2}_\d{6}(?:-\d+)?\.mp4)")
+
+
+def _nom_libre(exports, base, extension):
+    nom, n = f"{base}{extension}", 2
+    while (exports / nom).exists():
+        nom, n = f"{base}-{n}{extension}", n + 1
+    return nom
 
 
 def exporter(dossier, document, date, verrou):
@@ -13,9 +20,7 @@ def exporter(dossier, document, date, verrou):
     exports.mkdir(exist_ok=True)
     base = f"client-{date.strftime('%Y-%m-%d_%H%M%S')}"
     with verrou:
-        nom, n = f"{base}.html", 2
-        while (exports / nom).exists():
-            nom, n = f"{base}-{n}.html", n + 1
+        nom = _nom_libre(exports, base, ".html")
         tmp = exports / f".export-{secrets.token_hex(4)}.tmp"
         try:
             tmp.write_bytes(document.encode("utf-8"))
@@ -27,6 +32,16 @@ def exporter(dossier, document, date, verrou):
                 pass
             raise
     return nom
+
+
+def ranger_video(dossier, fichier, date, verrou):
+    """Déplace une vidéo terminée à côté des exports, sous un nouveau nom ; retourne son chemin."""
+    exports = Path(dossier) / "exports"
+    exports.mkdir(exist_ok=True)
+    with verrou:
+        cible = exports / _nom_libre(exports, f"video-{date.strftime('%Y-%m-%d_%H%M%S')}", ".mp4")
+        os.replace(fichier, cible)
+    return cible
 
 
 def lister(dossier):
