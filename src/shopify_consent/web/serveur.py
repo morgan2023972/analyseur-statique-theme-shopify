@@ -9,14 +9,16 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, unquote, urlsplit
 
-from . import annotations, client, exports, fiches, formulaire, pages, scanner, stockage, visite
+from . import annotations, client, exports, fiches, formulaire, pages, scanner, stockage, video, visite
 from .archive import Refus
 
 LIMITE_REQUETE = 50 * 1024 * 1024  # plafond du corps d'une requête d'analyse (le zip compressé)
 LIMITE_FORMULAIRE = 1024 * 1024  # plafond du corps d'un formulaire d'annotation
 LIMITE_VISITE = 10 * 1024 * 1024  # plafond du corps d'une requête d'import de visite
 VISITE_EN_COURS = "Une visite est déjà en cours : attendez qu'elle se termine (environ 3 min 30)."
-ACTIONS_ANNOTATION = ("annoter", "ajouter", "supprimer", "exporter")
+ACTIONS_ANNOTATION = ("annoter", "ajouter", "supprimer", "exporter", "video")
+ACTIONS_CLIENT = ("exporter", "video")  # refusées si la version client est impossible
+VIDEO_EN_COURS = "Une vidéo est déjà en cours : attendez qu'elle se termine (une minute environ)."
 LIMITES = {**dict.fromkeys(ACTIONS_ANNOTATION, LIMITE_FORMULAIRE), "visiter": LIMITE_FORMULAIRE,
            "importer": LIMITE_VISITE}
 
@@ -33,6 +35,7 @@ class Serveur(ThreadingHTTPServer):
         self.maintenant = maintenant or datetime.now
         self.verrou = threading.Lock()
         self.visites = scanner.Visites(self.donnees, commande_scanner, self.verrou, self.maintenant)
+        self.videos = video.Videos(self.donnees, commande_scanner, self.verrou, self.maintenant)
         super().__init__(("127.0.0.1", port), Gestionnaire)
 
     def server_bind(self):
@@ -43,6 +46,7 @@ class Serveur(ThreadingHTTPServer):
 
     def server_close(self):
         self.visites.arreter()
+        self.videos.arreter()
         super().server_close()
 
 
@@ -66,13 +70,14 @@ class Gestionnaire(BaseHTTPRequestHandler):
 
     # ----- réponses
 
-    def _envoyer(self, statut, page, entetes=None, octets=None):
+    def _envoyer(self, statut, page, entetes=None, octets=None, type_="text/html; charset=utf-8"):
         octets = page.encode("utf-8") if octets is None else octets
         self.send_response(statut)
-        self.send_header("Content-Type", "text/html; charset=utf-8")
+        self.send_header("Content-Type", type_)
         self.send_header("Content-Length", str(len(octets)))
         self.send_header("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; "
-                         "img-src data:; font-src data:; form-action 'self'")
+                         "img-src data:; font-src data:; form-action 'self'"
+                         + ("; media-src 'self'" if type_ == "video/mp4" else ""))
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("Referrer-Policy", "no-referrer")
         for cle, valeur in (entetes or {}).items():
@@ -175,8 +180,12 @@ class Gestionnaire(BaseHTTPRequestHandler):
                     return self._apercu(dossier)
                 if segments[2] == "visite" and len(segments) == 3:
                     return self._page_visite(dossier)
+                if segments[2] == "video" and len(segments) == 3:
+                    return self._page_video(dossier)
                 if segments[2] == "export" and len(segments) == 4:
                     octets = exports.lire(dossier, segments[3])
+                    if octets is not None and segments[3].endswith(".mp4"):
+                        return self._envoyer(200, "", octets=octets, type_="video/mp4")
                     if octets is not None:
                         return self._envoyer(200, "", octets=octets)
         self._erreur(404, "Page introuvable", "Cette page n'existe pas.")
@@ -193,6 +202,13 @@ class Gestionnaire(BaseHTTPRequestHandler):
         ann, raison = annotations.lire(dossier)
         self._envoyer(200, client.document_client(entree, ann, avertissement=raison, vue=vue,
                                                   echec=stockage.lire_echec(dossier)[0]))
+
+    def _page_video(self, dossier):
+        v = self.server.videos.courante
+        if v is None or v.dossier != dossier:
+            return self._erreur(404, "Aucune vidéo", "Aucune vidéo de ce rapport n'a été lancée récemment.")
+        self._envoyer(200, pages.video_du_rapport(v, dossier.parent.name, dossier.name, self.server.videos.dossier_voix,
+                                                  self.server.jeton))
 
     def _diagnostic(self):
         """La visite en cours (la page se recharge seule), puis le rapport, ou la raison de l'échec s'il n'y en a pas."""
@@ -345,7 +361,7 @@ class Gestionnaire(BaseHTTPRequestHandler):
         vue, illisible = visite.du_rapport(entree)
         if rien := self._rien_a_annoter(entree, vue, illisible):
             return self._erreur(409, "Rien à annoter", rien)
-        if action == "exporter" and (refus := self._version_client_refusee(entree, vue, illisible, dossier)):
+        if action in ACTIONS_CLIENT and (refus := self._version_client_refusee(entree, vue, illisible, dossier)):
             return self._erreur(409, "Version client impossible", refus)
         try:
             champs = {k: v[0] for k, v in parse_qs(corps.decode("utf-8"), keep_blank_values=True).items()}
@@ -356,7 +372,9 @@ class Gestionnaire(BaseHTTPRequestHandler):
                 ann, raison = annotations.lire(dossier)
                 if raison:
                     return self._erreur(409, "Annotations illisibles", f"annotations illisibles : {raison}")
-                if action == "exporter":
+                if action == "video":
+                    contenu = video.donnees(entree, ann, vue, stockage.lire_echec(dossier)[0])
+                elif action == "exporter":
                     document = client.document_client(entree, ann, navigation=False, vue=vue,
                                                       echec=stockage.lire_echec(dossier)[0])
                     exports.exporter(dossier, document, self.server.maintenant(), threading.Lock())
@@ -375,4 +393,8 @@ class Gestionnaire(BaseHTTPRequestHandler):
             return self._erreur(500, "Écriture impossible", f"écriture impossible ({e.strerror or e})")
         except Exception as e:  # jamais de plantage du serveur
             return self._erreur(500, "Erreur interne", f"{type(e).__name__} : {e}")
+        if action == "video":
+            if not self.server.videos.demarrer(dossier, contenu):
+                return self._erreur(409, "Vidéo déjà en cours", VIDEO_EN_COURS)
+            return self._envoyer(303, "", {"Location": pages.url_video(dossier.parent.name, dossier.name, self.server.jeton)})
         self._vers_rapport(dossier)

@@ -134,11 +134,11 @@ def _joindre_visite(outils, vue):
             continue
         if o.situation == "avant":
             o.non_vu = True
-        elif o.situation == "confirmer" and vue.scan["bandeau"]["detecte"] and _attend_le_bandeau(o):
+        elif o.situation == "confirmer" and vue.scan["bandeau"]["detecte"] and attend_le_bandeau(o):
             o.situation = "attend"
 
 
-def _attend_le_bandeau(o):
+def attend_le_bandeau(o):
     causes = {t.get("condition") for t in o.lignes if t.get("condition") not in (None, CLIC_POUR_LIRE)}
     return bool(causes) and causes <= set(REGLE_PAR_LE_BANDEAU)
 

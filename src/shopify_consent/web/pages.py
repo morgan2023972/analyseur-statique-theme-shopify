@@ -54,6 +54,10 @@ def url_diagnostic(jeton):
     return f"/diagnostic?jeton={quote(jeton, safe='')}"
 
 
+def url_video(client_dir, nom, jeton):
+    return _base_dossier(client_dir, nom, jeton, "video")
+
+
 def message(titre, texte, jeton):
     return squelette(titre, f"<h1>{e(titre)}</h1>\n<p class=\"erreur\">{e(texte)}</p>", jeton)
 
@@ -102,6 +106,27 @@ def diagnostic_en_cours(v, jeton):
              "laissez l'interface ouverte.</p>"
              + ("\n<p>Le thème est déjà analysé et rangé.</p>" if v.dossier is not None else ""))
     return squelette("Diagnostic en cours", corps, jeton, recharger=5)
+
+
+def video_du_rapport(v, client_dir, nom, dossier_voix, jeton):
+    """Fabrication de la vidéo : en cours (la page se recharge seule), prête, ou impossible."""
+    retour = f'<p><a href="{e(url_rapport(client_dir, nom, jeton))}">Revenir au rapport</a></p>'
+    if v.en_cours:
+        return squelette("Vidéo en cours", "<h1>Vidéo en cours</h1>\n<p>La fabrication dure une minute environ. Cette page se "
+                         "recharge seule ; laissez l'interface ouverte.</p>", jeton, recharger=3)
+    relancer = (f'<form method="post" action="{e(_base_dossier(client_dir, nom, jeton, "video"))}">'
+                '<button type="submit">Recréer la vidéo</button></form>')
+    if v.fichier is None:
+        return squelette("Vidéo impossible", f'<h1>Vidéo impossible</h1>\n<p class="erreur">{e(v.message)}</p>\n{relancer}\n'
+                         f"{retour}", jeton)
+    lien = _base_dossier(client_dir, nom, jeton, f"export/{quote(v.fichier.name, safe='')}")
+    parties = ["<h1>Vidéo prête</h1>", f'<p><a href="{e(lien)}" target="_blank" rel="noopener">Regarder la vidéo</a></p>',
+               f"<p>Fichier à envoyer au client : {e(v.fichier)}</p>"]
+    if v.sans_voix:
+        parties.append('<p class="bandeau">Vidéo faite sans la voix, avec les sous-titres seuls : le dossier '
+                       f"{e(dossier_voix)} n'existe pas.</p>")
+    parties += [f'<p class="bandeau">{e(a)}</p>' for a in v.avertissements]
+    return squelette("Vidéo prête", "\n".join(parties + [relancer, retour]), jeton)
 
 
 def _bloc_echec(echec):
@@ -545,6 +570,9 @@ def _annotations(en, analyse, jeton, ann, raison_ann, exports, etat_fiches=None,
         "<h2>Exports</h2>\n"
         f'<form method="post" action="{e(_base(en, jeton, "exporter"))}"><button type="submit">'
         "Enregistrer la version client</button></form>\n"
+        f'<form method="post" action="{e(_base(en, jeton, "video"))}"><button type="submit">Créer la vidéo</button></form>\n'
+        '<p class="aide">Une vidéo d\'une minute environ, faite sur ce poste d\'après le rapport tel qu\'il est maintenant. '
+        "Si vous changez une annotation, enregistrez de nouveau la version client et la vidéo.</p>\n"
         + (f'<ul class="exports">\n{liens}\n</ul>' if liens else "<p>Aucun export pour l'instant.</p>"))
     return "\n".join(parties)
 
