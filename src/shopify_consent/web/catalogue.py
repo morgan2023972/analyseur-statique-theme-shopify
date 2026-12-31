@@ -184,8 +184,6 @@ LIMITE_PAGES = ("Le diagnostic visite la page d'accueil, une collection, une fic
 LIMITE_PAGE_MANQUANTE = "Page non visitée cette fois : {pages}."
 LIMITE_PAGES_MANQUANTES = "Pages non visitées cette fois : {pages}."
 LIMITE_SANS_THEME = "Sans votre thème, je vois les outils qui se déclenchent, pas l'endroit d'où ils viennent."
-LIMITE_REFUS = ("Après un refus, un outil « revient » s'il dépose à nouveau un cookie. S'il est seulement contacté, je le "
-                "signale sans le compter.")
 LIMITES_THEME = ("Les applications et les pixels installés dans Shopify, hors du thème, ne sont pas couverts.",
                  "Le fonctionnement réel de votre bandeau n'a pas été vérifié : il le sera pendant la visite.")
 LIMITE_JURIDIQUE = "Ce diagnostic est une analyse technique. Il ne constitue pas un avis juridique."

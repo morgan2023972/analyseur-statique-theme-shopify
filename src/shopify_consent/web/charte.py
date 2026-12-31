@@ -129,6 +129,7 @@ h1 { font-size: clamp(2.25rem, 1.6rem + 3vw, 3rem) }
 .carte:first-child { border: 0 }
 .gros { font: 600 1.5rem/1.2 var(--titre); margin: 10px 0 16px }
 .gros:last-child { margin-bottom: 0 }
+.suite { font-size: 1.125rem; margin: 20px 0 12px }
 .meta { font-size: 14px; color: var(--gris); margin-top: 12px }
 .puces { display: flex; flex-wrap: wrap; gap: 8px }
 .puces li { border: 1px solid var(--texte); border-radius: 16px; padding: 4px 12px; font-size: 14px; display: flex; align-items: center; gap: 6px }
@@ -183,7 +184,12 @@ footer { margin-top: 64px; padding-top: 20px; border-top: 1px solid var(--filet)
   .logo img { height: 52px }
 }
 @media (min-width: 640px), print {
-  th:first-child { width: 40% }
+  table { table-layout: fixed }
+  .etats th:not(:last-child) { width: 40% }
+  .etats th:nth-child(2):not(:last-child) { width: 30% }
+  .trois-etats th:first-child { width: 28% }
+  .trois-etats th:nth-child(2) { width: 26% }
+  .trois-etats th:nth-child(3):not(:last-child) { width: 22% }
   .bons { grid-template-columns: 1fr 1fr }
   .blocs { grid-template-columns: 1fr 1fr }
   .blocs.trois { grid-template-columns: 1.3fr 1.2fr .8fr }
@@ -219,6 +225,7 @@ footer { margin-top: 64px; padding-top: 20px; border-top: 1px solid var(--filet)
   h3 { font-size: 14pt }
   .carte { padding: 14px }
   .gros { font-size: 14pt }
+  .suite { font-size: 11pt; margin: 12px 0 8px }
   main > section { margin-top: 28px }
   main > .par-page, main > .examine { margin-top: 20px }
   .feuille { border: 1px solid var(--filet); padding: 16px; margin-top: 12px }
@@ -229,6 +236,7 @@ footer { margin-top: 64px; padding-top: 20px; border-top: 1px solid var(--filet)
   .limites li { padding: 6px 0 }
   footer { margin-top: 16px; padding-top: 10px; break-before: avoid }
   th, td { padding-block: 7px }
+  small { font-size: 12px }
 }
 """
 
