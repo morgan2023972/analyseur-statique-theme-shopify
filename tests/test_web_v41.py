@@ -201,9 +201,9 @@ def test_VC2_refus_ignore_dit_sans_fiche_ni_annotation(s):
     d = prospect(s)
     assert BANDEAU not in cles_techniques(page_technique(s, d))
     assert "Refus du visiteur non respecté" in txt(page_technique(s, d))
-    assert "1 revient même après un refus." in resume(page_client(s, d))
+    assert "Après un refus, 1 redépose un cookie et 2 sont encore contactés." in resume(page_client(s, d))
     assert annoter(s, d, "Meta Pixel", verdict="exempte").status == 303  # seul outil dont un cookie revient
-    assert "Refus du visiteur non respecté" not in txt(page_technique(s, d)) and "revient" not in resume(page_client(s, d))
+    assert "Refus du visiteur non respecté" not in txt(page_technique(s, d)) and "redépose" not in resume(page_client(s, d))
 
 
 def test_VC3_annotations_gardees_quand_la_visite_arrive(s):
@@ -226,7 +226,8 @@ def test_VD1_resume_et_pages(s):
     page = page_client(s, fusionne(s, [META, GA4, trouvaille("Pinterest", "https://s.pinimg.com/ct/core.js")]))
     texte = resume(page)
     # Meta, Microsoft, Klaviyo et Google Analytics 4 ; ni le service inconnu, ni le bandeau, ni jQuery, ni Pinterest (non vu)
-    assert texte == ("4 outils de suivi se déclenchent avant l'accord du visiteur. 1 revient même après un refus.")
+    assert texte == ("4 outils de suivi se déclenchent avant l'accord du visiteur. Après un refus, 1 redépose un cookie et 2 sont "
+                     "encore contactés.")
     assert lignes_pages(page) == ["Accueil : 3 outils", "Collection : 3 outils", "Fiche produit : 4 outils",
                                   "Panier vide : 3 outils"]
     assert ligne(page, "Klaviyo")["Avant l'accord"] == "Actif · Fiche produit"
@@ -278,9 +279,9 @@ def test_VD1_pages_non_visitees(s):
 
 
 @pytest.mark.parametrize("visite, bandeau, refus", [
-    (scan, "Le refus est proposé", "1 outil revient"),
+    (scan, "Le refus est proposé", "1 outil redépose un cookie"),
     (refus_respecte, "Le refus est proposé", "Aucun outil ne revient"),
-    (lambda: refus_respecte(["bat.bing.com"]), "Le refus est proposé", "Aucun outil ne revient"),
+    (lambda: refus_respecte(["bat.bing.com"]), "Le refus est proposé", "1 outil est encore contacté, sans cookie"),
     (lambda: scan("sans_refus.json"), "Le refus n'est pas visible dès le premier écran (à vérifier)", "Non testé"),
     (sans_bandeau, "Aucun bandeau affiché", "Non testé")])
 def test_VD1_refus(s, visite, bandeau, refus):

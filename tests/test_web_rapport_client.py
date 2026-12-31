@@ -88,7 +88,8 @@ def refus_du_serveur(s, d):
 
 def test_RA1_boutique_de_la_maquette(s):
     page = page_client(s, rive_claire(s))
-    assert resume(page) == ("4 outils de suivi se déclenchent avant l'accord du visiteur. 2 reviennent même après un refus.")
+    assert resume(page) == ("4 outils de suivi se déclenchent avant l'accord du visiteur. Après un refus, 2 redéposent un "
+                            "cookie.")
     assert titres(page) == [("a-corriger", "Publicité et ciblage"), ("a-corriger", "Mesure d'audience"),
                             ("a-corriger", "Marketing par e-mail"), ("a-confirmer", "Enregistrement de sessions"),
                             ("a-identifier", "Services à identifier")]
@@ -103,7 +104,7 @@ def test_RA1_boutique_de_la_maquette(s):
 def test_RA1_etats_de_chaque_outil(s):
     page = page_client(s, rive_claire(s))
     assert ligne(page, NOM_META) == {"Dans le thème": "Présent, n'attend pas l'accord",
-                                     "Avant l'accord": "Actif · Sur les 4 pages", "Après un refus": "Revient"}
+                                     "Avant l'accord": "Actif · Sur les 4 pages", "Après un refus": "Redépose un cookie"}
     assert ligne(page, "Pixel TikTok") == {"Dans le thème": "Pas dans le thème", "Avant l'accord": "Actif · Fiche produit",
                                            "Après un refus": "Ne revient pas"}
     assert ligne(page, "Hotjar") == {"Dans le thème": "Présent, n'attend pas l'accord", "Avant l'accord": "Pas observé"}
@@ -116,7 +117,8 @@ def test_RA1_parcours_en_trois_temps(s):
     assert un[:2] == ("1 · Un visiteur parcourt 4 pages", "4 outils actifs")
     assert "Pixel Meta " in un[2] and "et 2 services extérieurs à identifier" in un[2]
     assert deux[:2] == ("2 · Votre bandeau s'affiche", "Le refus est proposé")
-    assert trois[:2] == ("3 · Il refuse et revoit les 4 pages", "2 outils reviennent")
+    assert trois[:2] == ("3 · Il refuse et revoit les 4 pages", "2 outils redéposent un cookie")
+    assert "2 outils ne reviennent pas" in trois[2]
 
 
 def test_RA2_un_outil_une_ligne_quel_que_soit_son_nom(s):
@@ -152,9 +154,9 @@ def test_RA4_encore_contacte_sans_cookie(s):
     page = page_client(s, prospect(s, refus_respecte(["bat.bing.com"])))
     nom = "Balise Microsoft Advertising"
     assert ligne(page, nom)["Après un refus"] == "Encore contacté, sans cookie"
-    assert "revien" not in resume(page)
+    assert resume(page).endswith(" Après un refus, 1 est encore contacté, sans cookie.")
     trois = cartes(page, "parcours")[2]
-    assert trois[1] == "Aucun outil ne revient" and "1 outil est encore contacté, sans cookie" in trois[2]
+    assert trois[1] == "1 outil est encore contacté, sans cookie" and "redépose" not in trois[2]
     rang = next(l for l in re.findall(r"<tr>.*?</tr>", page, re.S) if nom in noms(l))
     assert "<svg" not in re.search(r'<td data-l="Après un refus">.*?</td>', rang, re.S).group(0)
     ol = re.search(r'<ol class="etapes parcours">.*?</ol>', page, re.S).group(0)
@@ -164,16 +166,17 @@ def test_RA4_encore_contacte_sans_cookie(s):
 
 
 def test_RA4_encore_contacte_dit_meme_quand_un_autre_outil_revient(s):
-    page = page_client(s, prospect(s))  # _fbp revient, bat.bing.com est encore contacté
-    assert "1 revient même après un refus." in resume(page)
-    assert "encore contacté" in cartes(page, "parcours")[2][2]
+    page = page_client(s, prospect(s))  # _fbp revient ; bat.bing.com et www.googletagmanager.com sont encore contactés
+    assert "Après un refus, 1 redépose un cookie et 2 sont encore contactés." in resume(page)
+    assert "2 outils sont encore contactés, sans cookie" in cartes(page, "parcours")[2][2]
 
 
 def service(i, pages=("accueil",)):
     return {**cookie(f"_svc{i}", "tiers non identifié", pages), "domaine": f"s{i}.example"}
 
 
-@pytest.mark.parametrize("n, phrase", [(1, "1 service à identifier revient."), (2, "2 services à identifier reviennent.")])
+@pytest.mark.parametrize("n, phrase", [(1, "1 service à identifier redépose un cookie."),
+                                       (2, "2 services à identifier redéposent un cookie.")])
 def test_RA4_etape_3_service_a_identifier_qui_revient(s, n, phrase):
     services = [service(i) for i in range(n)]
     trois = cartes(page_client(s, prospect(s, visite(services, services))), "parcours")[2]
@@ -198,7 +201,71 @@ def test_RA4_etape_3_un_outil_et_un_service_reviennent(s):
     """Les services restent comptés à part : le titre ne compte que l'outil."""
     vus = [cookie("_fbp", "Meta Pixel", ["accueil"]), service(0)]
     trois = cartes(page_client(s, prospect(s, visite(vus, vus))), "parcours")[2]
-    assert trois[1] == "1 outil revient" and "1 service à identifier revient." in trois[2]
+    assert trois[1] == "1 outil redépose un cookie" and "1 service à identifier redépose un cookie." in trois[2]
+
+
+# ---------- retouches demandées par Yann le 31/12 ----------
+
+def visite_encore_contactes():
+    """Un outil redépose un cookie, deux sont encore contactés, un ne revient pas."""
+    return visite([requete("connect.facebook.net", "Meta Pixel", ROLES), requete("bat.bing.com", "Microsoft Ads", ROLES),
+                   requete("static.klaviyo.com", "Klaviyo", ["produit"]),
+                   requete("analytics.tiktok.com", "TikTok Pixel", ROLES)],
+                  [cookie("_fbp", "Meta Pixel", ["accueil"])], ["bat.bing.com", "static.klaviyo.com"])
+
+
+def test_retouches_1_et_2_chaque_outil_sous_son_etat_apres_un_refus(s):
+    page = page_client(s, prospect(s, visite_encore_contactes()))
+    assert resume(page) == ("4 outils de suivi se déclenchent avant l'accord du visiteur. Après un refus, 1 redépose un cookie "
+                            "et 2 sont encore contactés.")
+    texte = cartes(page, "parcours")[2][2]
+    reperes = ["1 outil redépose un cookie", "Pixel Meta", "2 outils sont encore contactés, sans cookie",
+               "Balise Microsoft Advertising", "Klaviyo", "1 outil ne revient pas", "Pixel TikTok"]
+    assert [texte.index(x) for x in reperes] == sorted(texte.index(x) for x in reperes)
+    assert all(texte.count(x) == 1 for x in reperes)
+
+
+def test_retouche_1_outil_vu_seulement_apres_le_refus_a_part(s):
+    """Il ne « redépose » rien : il n'avait rien déposé avant."""
+    vue = visite([cookie("_ttp", "TikTok Pixel", ["accueil"])], [cookie("_ttp", "TikTok Pixel", ["accueil"]),
+                                                                 cookie("_fbp", "Meta Pixel", ["accueil"])])
+    trois = cartes(page_client(s, prospect(s, vue)), "parcours")[2]
+    assert trois[1] == "1 outil redépose un cookie"
+    assert "1 outil dépose un cookie seulement après le refus" in trois[2]
+
+
+def test_retouche_3_encore_contacte_est_marque_comme_un_probleme(s):
+    page = page_client(s, prospect(s, visite_encore_contactes()))
+    cellules = dict((txt(c), c) for c in re.findall(r'<td data-l="Après un refus">(.*?)</td>', page, re.S))
+    assert set(cellules) == {"Redépose un cookie", "Encore contacté, sans cookie", "Ne revient pas"}
+
+    def allure(etat):
+        return re.search(r'class="e (e\d)"', cellules[etat]).group(1)
+
+    assert allure("Encore contacté, sans cookie") == allure("Redépose un cookie") != allure("Ne revient pas")
+
+
+def bandeau(page):
+    return bloc_outil(page, "Votre bandeau cookies")
+
+
+@pytest.mark.parametrize("vue, phrase", [
+    (visite_encore_contactes, "Mais des outils restent actifs après un refus."),
+    (lambda: refus_respecte(["bat.bing.com"]), "Mais un outil reste actif après un refus."),
+    (lambda: visite([service(0)], [service(0)]), "Mais un service à identifier reste actif après un refus."),
+    (lambda: visite([service(0), service(1)], [service(0), service(1)]),
+     "Mais des services à identifier restent actifs après un refus."),
+    (refus_respecte, None)])
+def test_retouche_5_le_bandeau_ne_suffit_pas(s, vue, phrase):
+    texte = bandeau(page_client(s, prospect(s, vue())))
+    assert "propose « Refuser » dès le premier écran." in texte
+    assert (phrase in texte) if phrase else ("Mais" not in texte)
+
+
+def test_retouche_6_plus_d_explication_de_revient_dans_les_limites(s):
+    page = page_client(s, rive_claire(s))
+    assert len(limites(page)) == 3 and not [x for x in limites(page) if "refus" in x]
+    assert "« revient »" not in txt(page)
 
 
 def test_RA_outil_vu_seulement_apres_le_refus(s):
@@ -389,7 +456,7 @@ def test_RC4_refus_absent_du_premier_ecran(s):
     assert "Refus absent du premier écran du bandeau" in sections(page)["a-confirmer"]
     assert "Votre bandeau cookies" not in sections(page).get("deja-en-regle", [])
     assert ligne(page, NOM_META)["Après un refus"] == "Non testé"
-    assert "revien" not in resume(page) and "jugé" not in txt(page)
+    assert "refus" not in resume(page) and "jugé" not in txt(page)
 
 
 def test_RC5_aucun_bandeau(s):
@@ -446,8 +513,9 @@ def test_RD3_zero_mais_des_points_restent(s):
 
 @pytest.mark.parametrize("n, attendu, actifs", [
     (0, "Aucun outil de suivi ne s'est déclenché avant l'accord du visiteur sur les 4 pages visitées.", "Aucun outil actif"),
-    (1, "1 outil de suivi se déclenche avant l'accord du visiteur. 1 revient même après un refus.", "1 outil actif"),
-    (2, "2 outils de suivi se déclenchent avant l'accord du visiteur. 2 reviennent même après un refus.", "2 outils actifs")])
+    (1, "1 outil de suivi se déclenche avant l'accord du visiteur. Après un refus, 1 redépose un cookie.", "1 outil actif"),
+    (2, "2 outils de suivi se déclenchent avant l'accord du visiteur. Après un refus, 2 redéposent un cookie.",
+     "2 outils actifs")])
 def test_RD4_accords(s, n, attendu, actifs):
     outils = [cookie("_fbp", "Meta Pixel", ["accueil"]), cookie("_ttp", "TikTok Pixel", ["accueil"])][:n]
     page = page_client(s, prospect(s, visite(outils, outils)))
@@ -519,7 +587,7 @@ def test_RE3_les_verdicts_s_appliquent_aux_outils_de_la_visite(s):
     assert "Klaviyo" in sections(page)["deja-en-regle"] and "Raison donnée." in bloc_outil(page, "Klaviyo")
     assert "Pas observé" not in bloc_outil(page, "Klaviyo")
     assert "Hotjar" in sections(page)["a-corriger"] and "SECRET-XYZ" not in page
-    assert resume(page) == ("2 outils de suivi se déclenchent avant l'accord du visiteur. 2 reviennent même après un refus. "
+    assert resume(page) == ("2 outils de suivi se déclenchent avant l'accord du visiteur. Après un refus, 2 redéposent un cookie. "
                             "S'y ajoute 1 outil à corriger dans votre thème.")
 
 
@@ -611,6 +679,23 @@ def test_RF3_aucun_defilement_horizontal_a_390_px(s, chromium, fabrique):
     assert page.evaluate("document.documentElement.scrollWidth") <= 390
     assert page.evaluate("[...document.querySelectorAll('body *')].filter(e => e.getBoundingClientRect().right > 391)"
                          ".map(e => e.outerHTML.slice(0, 80))") == []
+
+
+@pytest.mark.navigateur
+@pytest.mark.parametrize("largeur, media", [(971, "screen"), (1366, "screen"), (688, "print")])
+def test_retouche_4_colonnes_alignees_d_un_tableau_a_l_autre(s, chromium, largeur, media):
+    page = chromium.new_page(viewport={"width": largeur, "height": 900})
+    page.goto(exporte(s, rive_claire(s)).as_uri())
+    page.emulate_media(media=media)
+    tableaux = page.evaluate("[...document.querySelectorAll('table')].map(t => [...t.querySelectorAll('thead th')]"
+                             ".map(h => [h.textContent, Math.round(h.getBoundingClientRect().left)]))")
+    assert len(tableaux) == 5
+    for colonne in ("Outil", "Dans le thème", "Avant l'accord", "Après un refus"):
+        assert len({x for t in tableaux for nom, x in t if nom == colonne}) == 1, colonne
+    hauteurs = page.evaluate("[...document.querySelectorAll('td small')].filter(x => x.textContent.startsWith('Sur les'))"
+                             ".map(x => x.getClientRects().length && x.offsetHeight / parseFloat(getComputedStyle(x)"
+                             ".lineHeight))")
+    assert hauteurs and all(round(h) == 1 for h in hauteurs)  # « Sur les 4 pages » tient sur une ligne
 
 
 @pytest.mark.navigateur
