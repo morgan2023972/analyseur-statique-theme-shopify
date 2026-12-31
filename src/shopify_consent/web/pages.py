@@ -112,7 +112,8 @@ def video_du_rapport(v, client_dir, nom, dossier_voix, jeton):
     """Fabrication de la vidéo : en cours (la page se recharge seule), prête, ou impossible."""
     retour = f'<p><a href="{e(url_rapport(client_dir, nom, jeton))}">Revenir au rapport</a></p>'
     if v.en_cours:
-        return squelette("Vidéo en cours", "<h1>Vidéo en cours</h1>\n<p>La fabrication dure une minute environ. Cette page se "
+        return squelette("Vidéo en cours", "<h1>Vidéo en cours</h1>\n<p>La fabrication dure une minute environ, et jusqu'à dix "
+                         "minutes sur un ordinateur lent : pour l'accélérer, fermez les autres applications. Cette page se "
                          "recharge seule ; laissez l'interface ouverte.</p>", jeton, recharger=3)
     relancer = (f'<form method="post" action="{e(_base_dossier(client_dir, nom, jeton, "video"))}">'
                 '<button type="submit">Recréer la vidéo</button></form>')
