@@ -18,7 +18,7 @@ from test_web_v41 import META, prospect, refus_respecte, rien_avant, sans_bandea
 
 CONTRAT = FIXTURES / "contrat-video-v1"
 EMPREINTES = {
-    "CONTRAT.md": "aee16259b8ff9f5b8b9cf771227609c633e6c794b4b2db8ce3fd01bd8bc880b6",
+    "CONTRAT.md": "ce37ccd1a06baa1405bd1004ea89ad13b8510b89d42c48ce9b3d2ac019af2279",
     "encore-contactes.json": "b546a0cbf1745e16bbf0ce05538f01d5a624209fb1a07f18f71059d0c9659186",
     "nominal.json": "8a7f6d674e4ced9f8e62763bf76c7ee04e7026f9acbddba19d20309c1b8b3046",
     "page-absente.json": "fe3390142557e0725bfd08d585e0f13d641cfecead39ca9fdb36491b1b819bd7",
