@@ -40,7 +40,9 @@ def donnees(entree, ann, vue, echec):
     else:
         d["verifications"].update(avant="fait", refus="fait" if r.refus_teste else "non_fait")
         d["pages"] = {"visitees": len(r.pages), "non_visitees": [
-            visite.LIBELLES_PAGES[p["role"]].lower() for p in r.scan["pages_visitees"] if p["statut"] != "fait"]}
+            visite.LIBELLES_PAGES[p["role"]].lower() for p in visite.pages_de(r.scan) if p["statut"] != "fait"]}
+        if any(r.rempli.values()):
+            d["pages"]["ajout"] = True
         avant = r.actifs
         montres = {e.outil.cle for e in r.vus} | {e.outil.cle for g in r.seulement_apres for e in g}
         autres = [e for e in r.sections["a-corriger"] if e.outil.cle not in montres]  # constat du bandeau compris

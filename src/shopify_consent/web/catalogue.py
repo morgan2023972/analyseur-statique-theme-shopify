@@ -181,11 +181,31 @@ LIMITE_PIXELS = "Les pixels installés dans Shopify qui ne se sont pas déclench
 LIMITE_PAGES = ("Le diagnostic visite la page d'accueil, une collection, une fiche produit et le panier vide, sans rien "
                 "ajouter au panier ni passer commande. Les traceurs qui ne se déclenchent qu'au paiement, après un ajout au "
                 "panier, dans le compte client ou sur d'autres pages ne sont pas couverts.")  # PD1 (V3.1d), mot pour mot
+LIMITE_PAGES_AJOUT = (
+    "Le diagnostic visite la page d'accueil, une collection, une fiche produit et le panier, après y avoir ajouté un "
+    "article, sans passer commande. Les traceurs qui ne se déclenchent qu'au paiement, dans le compte client ou sur "
+    "d'autres pages ne sont pas couverts.")  # AD4 (V3.1f), mot pour mot
+LIMITE_AJOUT = {"avant_consentement": "L'ajout au panier n'a pas pu être vérifié avant l'accord du visiteur.",
+                "apres_refus": "L'ajout au panier n'a pas pu être vérifié après le refus."}
 LIMITE_PAGE_MANQUANTE = "Page non visitée cette fois : {pages}."
 LIMITE_PAGES_MANQUANTES = "Pages non visitées cette fois : {pages}."
 LIMITE_SANS_THEME = "Sans votre thème, je vois les outils qui se déclenchent, pas l'endroit d'où ils viennent."
 LIMITES_THEME = ("Les applications et les pixels installés dans Shopify, hors du thème, ne sont pas couverts.",
                  "Le fonctionnement réel de votre bandeau n'a pas été vérifié : il le sera pendant la visite.")
+# Début de la raison écrite par le scanner -> phrase du rapport client.
+_RAISONS_AJOUT = (
+    ("produit épuisé", "Le produit visité était épuisé, ou demandait de choisir une option."),
+    ("aucun bouton", "Aucun bouton d'ajout n'a été reconnu sur la fiche produit."),
+    ("aucune fiche produit", "Aucune fiche produit n'a pu être ouverte."),
+    ("fiche produit non visitée", "Aucune fiche produit n'a pu être ouverte."),
+    ("bouton recouvert", "Un élément de la page recouvrait le bouton, peut-être votre bandeau cookies."))
+
+
+def raison_ajout(raison):
+    return next((phrase for debut, phrase in _RAISONS_AJOUT if raison.startswith(debut)),
+                "La boutique n'a pas confirmé l'ajout.")
+
+
 LIMITE_JURIDIQUE = "Ce diagnostic est une analyse technique. Il ne constitue pas un avis juridique."
 
 # ---------- visite qui n'a pas eu lieu : raison de visite-impossible.json (None : pas encore tentée) ----------

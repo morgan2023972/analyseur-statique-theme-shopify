@@ -15,7 +15,7 @@ from .archive import Refus
 LIMITE_REQUETE = 50 * 1024 * 1024  # plafond du corps d'une requête d'analyse (le zip compressé)
 LIMITE_FORMULAIRE = 1024 * 1024  # plafond du corps d'un formulaire d'annotation
 LIMITE_VISITE = 10 * 1024 * 1024  # plafond du corps d'une requête d'import de visite
-VISITE_EN_COURS = "Une visite est déjà en cours : attendez qu'elle se termine (environ 3 min 30)."
+VISITE_EN_COURS = "Une visite est déjà en cours : attendez qu'elle se termine (environ 4 min)."
 ACTIONS_ANNOTATION = ("annoter", "ajouter", "supprimer", "exporter", "video")
 ACTIONS_CLIENT = ("exporter", "video")  # refusées si la version client est impossible
 VIDEO_EN_COURS = "Une vidéo est déjà en cours : attendez qu'elle se termine (une minute environ)."

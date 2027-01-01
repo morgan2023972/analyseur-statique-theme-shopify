@@ -12,7 +12,7 @@ MOIS = ("janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août
 SECTIONS = (("a-corriger", "À corriger"), ("a-confirmer", "À confirmer"), ("a-identifier", "À identifier"),
             ("deja-en-regle", "Ce qui fonctionne déjà"), ("annexe", "Annexe"))
 ORDRE_FAMILLES = ("bandeau", "publicite", "audience", "emailing", "sessions", "balises", "video", "inconnu", "technique")
-NOMS_PAGES = {**visite.LIBELLES_PAGES, "panier": "Panier vide"}
+NOMS_PAGES = visite.LIBELLES_PAGES
 GOOGLE = ("GA4", "GTM")  # les deux outils qu'une même balise Google peut désigner pendant la visite
 NOMS_COURTS = {"Pixel Meta (Facebook, Instagram)": "Pixel Meta"}
 
@@ -119,7 +119,9 @@ class Rapport:
                                  key=lambda e: ORDRE_FAMILLES.index(e.categorie))
         if self.scan is None:
             return
-        self.pages = [p["role"] for p in self.scan["pages_visitees"] if p["statut"] == "fait"]
+        self.pages = [p["role"] for p in visite.pages_de(self.scan) if p["statut"] == "fait"]
+        self.rempli = {phase: visite.panier_rempli(self.scan, phase) for phase in visite.PHASES}
+        self.noms_pages = {**NOMS_PAGES, "panier": "Panier rempli" if self.rempli["avant_consentement"] else "Panier vide"}
         self.refus_teste = self.scan["phases"]["apres_refus"]["statut"] == "fait"
         soumis = sorted((e for e in self.tous if outils.concerne(e)), key=lambda e: ORDRE_FAMILLES.index(e.categorie))
         self.vus = [e for e in soumis if e.outil.vu]
@@ -146,7 +148,7 @@ class Rapport:
         """« Sur les 4 pages », ou la liste des pages."""
         if len(self.pages) > 1 and set(roles) >= set(self.pages):
             return f"Sur les {len(self.pages)} pages"
-        return ", ".join(NOMS_PAGES[r] for r in visite.ROLES if r in roles)
+        return ", ".join(self.noms_pages[r] for r in visite.ETAPES if r in roles)
 
 
 # ---------- tête du rapport ----------
@@ -219,12 +221,12 @@ def _carte_bandeau(r):
     if bandeau["statut"] != "fait" or bandeau["detecte"] is None or (ecarte and not bandeau["detecte"]):
         return "Vérifié à part" if ecarte else "Non testé", _metas("La visite n'a pas pu vérifier votre bandeau.")
     if not bandeau["detecte"]:
-        if any(p["statut"] == "echec" for p in r.scan["pages_visitees"]):
+        if any(p["statut"] == "echec" for p in visite.pages_de(r.scan)):
             return "Aucun bandeau vu sur les pages visitées", _metas(
                 "Une page au moins n'a pas pu s'ouvrir : le bandeau s'y affiche peut-être.")
         return "Aucun bandeau affiché", _metas("Le visiteur ne peut ni accepter ni refuser.")
     page = bandeau["page"]
-    ou = f"Il est apparu sur la page « {NOMS_PAGES[page]} »." if page not in (None, "accueil") else ""
+    ou = f"Il est apparu sur la page « {r.noms_pages[page]} »." if page not in (None, "accueil") else ""
     if bandeau["refus_premier_niveau"]:
         return "Le refus est proposé", DESSIN_BANDEAU + _metas("« Refuser » est visible dès le premier écran.", ou)
     if bandeau["refus_premier_niveau"] is False and not ecarte:
@@ -299,16 +301,18 @@ def _page_par_page(r):
     cartes = []
     for p in r.scan["pages_visitees"]:
         role, corps = p["role"], ""
-        if p["statut"] == "fait":
+        if p["statut"] == "fait" or (role == visite.AJOUT and r.rempli["avant_consentement"]):
             ici = _groupes([e for e in r.vus if role in e.outil.visite.pages])
             identifier = sum(e.outil.vu and role in e.outil.visite.pages for e in r.a_identifier)
             gros = _accord(len(ici), "outil", "outils") if ici else "Aucun outil de suivi observé"
             corps = _puces(ici) + _metas(f"+ {identifier} à identifier" if identifier else "")
+        elif role == visite.AJOUT:
+            gros, corps = "N'a pas pu être fait", _metas(catalogue.raison_ajout(p.get("raison") or ""))
         elif p["statut"] == "sans_objet" and role in ("collection", "produit"):
             gros = f"Aucune {NOMS_PAGES[role].lower()} trouvée"
         else:
             gros = "N'a pas pu être ouverte"
-        cartes.append(_carte(NOMS_PAGES[role], gros, corps))
+        cartes.append(_carte(r.noms_pages[role], gros, corps))
     return ('<section class="par-page">\n<h2>Avant son accord, page par page</h2>\n' + _liste_cartes("pages", cartes)
             + "\n</section>")
 
@@ -320,7 +324,7 @@ def _examine(r):
     if r.scan is None:
         visite_ = ligne(False, "Visite de la boutique", catalogue.VISITE_ABSENTE[r.raison].examen)
     else:
-        noms = [NOMS_PAGES[p].lower() for p in r.pages]
+        noms = [r.noms_pages[p].lower() for p in r.pages]
         liste = " et ".join([", ".join(noms[:-1]), noms[-1]] if len(noms) > 1 else noms)
         lieu = " depuis la France" if r.en_france else ""
         visite_ = ligne(True, "Visite de la boutique",
@@ -511,8 +515,13 @@ def _limites(r):
     if r.scan is None:
         phrases = list(catalogue.LIMITES_THEME)
     else:
-        phrases = [catalogue.LIMITE_PIXELS, catalogue.LIMITE_PAGES]
-        manquantes = [visite.LIBELLES_PAGES[p["role"]].lower() for p in r.scan["pages_visitees"] if p["statut"] != "fait"]
+        phrases = [catalogue.LIMITE_PIXELS]
+        if any(r.rempli.values()):  # un article a été ajouté au moins une fois : ne jamais dire le contraire
+            phrases += [catalogue.LIMITE_PAGES_AJOUT] + [
+                catalogue.LIMITE_AJOUT[phase] for phase in visite.PHASES if r.rempli[phase] is False]
+        else:
+            phrases.append(catalogue.LIMITE_PAGES)
+        manquantes = [NOMS_PAGES[p["role"]].lower() for p in visite.pages_de(r.scan) if p["statut"] != "fait"]
         if manquantes:
             modele = catalogue.LIMITE_PAGE_MANQUANTE if len(manquantes) == 1 else catalogue.LIMITE_PAGES_MANQUANTES
             phrases.append(modele.format(pages=", ".join(manquantes)))

@@ -64,7 +64,7 @@ def message(titre, texte, jeton):
 
 CONFIRMER = ('<label class="case"><input type="checkbox" name="confirmer" value="oui"> C\'est bien la même boutique (à '
              "cocher seulement si l'import a été refusé pour cette raison)</label>\n")
-AIDE_ADRESSE = ("La visite part de ce PC et dure environ 3 min 30 (4 pages). Elle n'aboutit que si la boutique vous voit "
+AIDE_ADRESSE = ("La visite part de ce PC et dure environ 4 min (4 pages et un ajout au panier). Elle n'aboutit que si la boutique vous voit "
                 "depuis la France ; sinon, faites la visite depuis le serveur en France et importez-la.")
 AIDE_IMPORT = "Le fichier direct.json (ou scan.json) écrit par le scanner sur le serveur en France."
 
@@ -102,7 +102,7 @@ def formulaire(jeton, erreur=None, valeurs=None):
 def diagnostic_en_cours(v, jeton):
     corps = (f"<h1>Diagnostic en cours</h1>\n<p>Visite de {e(v.adresse)} pour {e(v.client)} ({e(v.boutique)}), commencée à "
              f"{e(v.debut.strftime('%H:%M'))}.</p>\n"
-             "<p>La visite de 4 pages dure environ 3 min 30. Cette page se recharge seule et passe au rapport à la fin ; "
+             "<p>La visite de 4 pages dure environ 4 min. Cette page se recharge seule et passe au rapport à la fin ; "
              "laissez l'interface ouverte.</p>"
              + ("\n<p>Le thème est déjà analysé et rangé.</p>" if v.dossier is not None else ""))
     return squelette("Diagnostic en cours", corps, jeton, recharger=5)
@@ -252,9 +252,12 @@ def _nom_ligne(l):
 
 
 def _etat_page(p):
+    if p["role"] == visite.AJOUT:
+        return "fait" if p["statut"] == "fait" else f'non fait : {p.get("raison") or "raison inconnue"}'
     masculin = p["role"] == "panier"
     if p["statut"] == "fait":
-        return "visité" if masculin else "visitée"
+        rempli = p["rempli"]["avant_consentement"] if "rempli" in p else None
+        return ("visité" if masculin else "visitée") + {True: ", rempli", False: ", vide"}.get(rempli, "")
     if p["statut"] == "sans_objet":
         return "aucune trouvée"
     return ("non visité : " if masculin else "non visitée : ") + (p.get("raison") or "raison inconnue")

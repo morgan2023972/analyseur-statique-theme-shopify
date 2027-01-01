@@ -203,9 +203,12 @@ footer { margin-top: 64px; padding-top: 20px; border-top: 1px solid var(--filet)
   .pages { grid-template-columns: 1fr 1fr }
   .pages .carte:nth-child(2n) { border-left: 1px solid var(--filet) }
   .pages .carte:nth-child(2) { border-top: 0 }
+  .pages .carte:nth-child(5) { grid-column: 1 / -1 }
 }
 @media (min-width: 900px), print {
   .pages { grid-template-columns: repeat(4, 1fr) }
+  .pages:has(.carte:nth-child(5)) { grid-template-columns: repeat(5, 1fr) }
+  .pages .carte:nth-child(5) { grid-column: auto }
   .pages .carte { border-top: 0; border-left: 1px solid var(--filet) }
   .pages .carte:first-child { border-left: 0 }
 }
