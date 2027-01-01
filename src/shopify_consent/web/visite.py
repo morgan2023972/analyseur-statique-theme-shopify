@@ -19,6 +19,7 @@ ETAPES = ("accueil", "collection", "produit", AJOUT, "panier")  # ordre de la vi
 LIBELLES_PAGES = {"accueil": "Accueil", "collection": "Collection", "produit": "Fiche produit", AJOUT: "Ajout au panier",
                   "panier": "Panier"}
 PHASES = ("avant_consentement", "apres_refus")
+ACCEPTATION, RETRAIT = "apres_acceptation", "apres_retrait"  # V3.1g du scanner : absentes d'une visite plus ancienne
 BALISE_GOOGLE = "Google Tag Manager"  # le scanner nomme par l'hôte : cette balise sert aussi bien à GTM qu'à GA4
 BANDEAUX = {"onetrust": "OneTrust", "pandectes": "Pandectes", "cookiebot": "Cookiebot",
             "shopify_natif": "bandeau de Shopify", "inconnu": "type non reconnu"}
@@ -26,6 +27,7 @@ CONSTATS = {
     "refus_absent_premier_niveau": "Le bandeau ne permet pas de refuser dès le premier écran (à vérifier).",
     "aucun_bandeau_pays": "Aucun bandeau n'est affiché aux visiteurs de ce pays, alors que des outils de suivi ou des "
                           "services extérieurs sont actifs.",
+    "aucun_moyen_changer_avis": "Aucun moyen de changer d'avis n'a été trouvé sur l'accueil (à vérifier).",
 }
 
 # Nom donné par le scanner -> nom de l'analyseur, ou nom d'une entrée de catalogue.VISITE.
@@ -133,6 +135,20 @@ def _phase(phases, nom):
     _cookies(phase, "cookies_autres")
 
 
+def _scenario(phases, nom):
+    """Une phase de la V3.1g : les mêmes clés que les autres et, si elle a eu lieu, ses clics et ses pages en échec."""
+    _phase(phases, nom)
+    phase = phases[nom]
+    if phase["statut"] != "fait":
+        return
+    _exiger(type(phase.get("clics")) is int and phase["clics"] >= 0, "clics")
+    for p in _objets(phase, "pages_non_vues"):
+        _exiger(p.get("role") in ROLES and isinstance(p.get("raison"), str), "pages_non_vues")
+    if nom == RETRAIT:
+        for c in _objets(phase, "cookies_restants"):
+            _exiger(all(isinstance(c.get(cle), str) for cle in ("nom", "domaine", "traceur")), "cookies_restants")
+
+
 def lire(scan):
     """Contrôle la forme d'un scan.json et le retourne ; lève FormeInattendue avec la clé en cause."""
     if not isinstance(scan, dict):
@@ -166,6 +182,9 @@ def lire(scan):
     _exiger(isinstance(scan.get("phases"), dict), "phases")
     _phase(scan["phases"], "avant_consentement")
     _phase(scan["phases"], "apres_refus")
+    if ACCEPTATION in scan["phases"] or RETRAIT in scan["phases"]:  # l'une ne va pas sans l'autre
+        _scenario(scan["phases"], ACCEPTATION)
+        _scenario(scan["phases"], RETRAIT)
     return scan
 
 
@@ -289,6 +308,9 @@ class Ligne:
     revient: list = field(default_factory=list)  # cookies reposés après le refus
     pages_apres: list = field(default_factory=list)
     contacte: bool = False  # un de ses hôtes est encore contacté après le refus
+    retrait: list = field(default_factory=list)  # cookies reposés après le changement d'avis
+    pages_retrait: list = field(default_factory=list)
+    contacte_retrait: bool = False  # un de ses hôtes est encore contacté après le changement d'avis
     ambigue: bool = True  # vu seulement par une balise commune à plusieurs outils (GTM et GA4 du thème)
 
     @property
@@ -303,6 +325,7 @@ class Vue:
     autres: list  # bandeaux et bibliothèques
     cookies: list  # (nom, domaine, outil, avant, après)
     scan: dict
+    acceptes: list = field(default_factory=list)  # lignes vues après l'accord, à part : à ce moment-là, c'est permis
 
     @property
     def constats(self):
@@ -355,7 +378,7 @@ def construire(scan, analyse=None):
     groupes = {"tiers": {}, "inconnu": {}, "autre": {}}
     avant, apres = scan["phases"]["avant_consentement"], scan["phases"]["apres_refus"]
 
-    def lignes_de(t):
+    def lignes_de(t, groupes=groupes):
         genre = "autre" if t["categorie"] != "tiers" else "inconnu" if t["traceur"] == INCONNU else "tiers"
         cles = _cles(t, traceurs_theme)
         for cle in cles:
@@ -377,6 +400,31 @@ def construire(scan, analyse=None):
             for l in lignes_de(t):
                 _ajouter(l.revient, [t["nom"]])
                 _ajouter(l.pages_apres, t["pages"])
+    # Les deux scénarios de la V3.1g. Ce qui est vu après l'accord reste à part ; ce qui revient après le retrait rejoint
+    # les autres lignes, comme ce qui revient après un refus.
+    acceptation, retrait = (scan["phases"].get(nom, {"trouvailles": [], "hotes_contactes": []})
+                            for nom in (ACCEPTATION, RETRAIT))
+    permis = {"tiers": {}, "inconnu": {}, "autre": {}}
+    for t in acceptation["trouvailles"]:
+        for l in lignes_de(t, permis):
+            _ajouter(l.pages, t["pages"])
+            _ajouter(*((l.hotes, [t["hote"]]) if t["type"] == "requete" else (l.cookies, [t["nom"]])))
+    for t in retrait["trouvailles"]:
+        if t["type"] == "cookie":
+            for l in lignes_de(t):
+                _ajouter(l.retrait, [t["nom"]])
+                _ajouter(l.pages_retrait, t["pages"])
+    encore = set(retrait["hotes_contactes"])
+    for cle, l in permis["tiers"].items():  # un outil que seul l'accord a lancé, et que le retrait n'arrête pas
+        if encore & set(l.hotes) and cle not in groupes["tiers"]:
+            groupes["tiers"][cle] = Ligne(cle, l.nom, theme=l.theme, ambigue=l.ambigue)
+    for genre, groupe in groupes.items():
+        for cle, l in groupe.items():
+            vus = l.hotes + (permis[genre][cle].hotes if cle in permis[genre] else [])
+            l.contacte_retrait = bool(encore & set(vus))
+    for l in permis["inconnu"].values():
+        l.contacte_retrait = bool(encore & set(l.hotes))
+
     for i, phase in ((1, avant), (2, apres)):
         for t in phase["trouvailles"]:
             if t["type"] == "cookie":
@@ -387,17 +435,23 @@ def construire(scan, analyse=None):
             for c in phase.get(cle) or []:
                 noter(c["nom"], c["domaine"], outil, i, "présent")
     contactes = set(apres["hotes_contactes"])
-    for groupe in groupes.values():
+    for groupe in (*groupes.values(), *permis.values()):
         for l in groupe.values():
             l.contacte = bool(contactes & set(l.hotes))
-            l.pages.sort(key=ETAPES.index)
-            l.pages_apres.sort(key=ETAPES.index)
+            for pages in (l.pages, l.pages_apres, l.pages_retrait):
+                pages.sort(key=ETAPES.index)
 
     def tri(groupe):
         return sorted(groupe.values(), key=lambda l: (l.nom.casefold(), l.cle))
 
     return Vue(tri(groupes["tiers"]), tri(groupes["inconnu"]), tri(groupes["autre"]),
-               [(n, d, *v) for (n, d), v in sorted(cookies.items())], scan)
+               [(n, d, *v) for (n, d), v in sorted(cookies.items())], scan,
+               tri(permis["tiers"]) + tri(permis["inconnu"]))
+
+
+def scenarios_testes(scan):
+    """La visite comprend « il accepte » et « il change d'avis » (V3.1g du scanner)."""
+    return ACCEPTATION in scan["phases"]
 
 
 def pages_de(scan):

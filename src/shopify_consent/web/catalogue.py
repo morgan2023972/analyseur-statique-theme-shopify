@@ -206,6 +206,21 @@ def raison_ajout(raison):
                 "La boutique n'a pas confirmé l'ajout.")
 
 
+# La même chose pour « il accepte » et « il change d'avis » (V3.1g du scanner).
+_RAISONS_SCENARIO = (
+    ("aucun bandeau", "Sans bandeau, il n'y a pas de choix à faire."),
+    ("bouton d'acceptation", "Le bouton pour accepter n'a pas été reconnu avec certitude."),
+    ("aucun moyen de changer d'avis", "Aucun lien pour changer d'avis n'a été trouvé sur la page d'accueil (à vérifier)."),
+    ("refus global absent", "Les réglages s'ouvrent, mais sans bouton pour tout refuser d'un coup."),
+    ("choix non conservé", "Le bandeau est revenu malgré le choix du visiteur."),
+    ("le clic", "Le clic de la visite n'a pas abouti."))
+
+
+def raison_scenario(raison):
+    return next((phrase for debut, phrase in _RAISONS_SCENARIO if raison.startswith(debut)),
+                "La visite n'a pas pu aller au bout de cette étape.")
+
+
 LIMITE_JURIDIQUE = "Ce diagnostic est une analyse technique. Il ne constitue pas un avis juridique."
 
 # ---------- visite qui n'a pas eu lieu : raison de visite-impossible.json (None : pas encore tentée) ----------
