@@ -1,0 +1,244 @@
+{
+  "url": "https://exemple.test/",
+  "pays": "FR",
+  "date": "2026-12-22T10:00:00",
+  "acces": "public",
+  "plateforme": "shopify",
+  "region_mesuree": "FRIDF",
+  "pages_visitees": [
+    {
+      "role": "accueil",
+      "adresse": "https://exemple.test/",
+      "statut": "fait"
+    },
+    {
+      "role": "collection",
+      "adresse": "https://exemple.test/collections/soins",
+      "statut": "fait"
+    },
+    {
+      "role": "produit",
+      "adresse": "https://exemple.test/products/creme",
+      "statut": "fait"
+    },
+    {
+      "role": "panier",
+      "adresse": "https://exemple.test/cart",
+      "statut": "fait"
+    }
+  ],
+  "bandeau": {
+    "statut": "fait",
+    "detecte": true,
+    "type": "onetrust",
+    "refus_premier_niveau": true,
+    "demande_par_shopify": true,
+    "page": "accueil"
+  },
+  "constats": [],
+  "phases": {
+    "avant_consentement": {
+      "statut": "fait",
+      "trouvailles": [],
+      "hotes_contactes": [
+        "exemple.test"
+      ],
+      "cookies_shopify": [],
+      "cookies_autres": []
+    },
+    "apres_refus": {
+      "statut": "fait",
+      "trouvailles": [],
+      "hotes_contactes": [
+        "exemple.test"
+      ],
+      "cookies_shopify": [],
+      "cookies_autres": []
+    },
+    "apres_acceptation": {
+      "statut": "fait",
+      "trouvailles": [
+        {
+          "type": "cookie",
+          "nom": "OptanonAlertBoxClosed",
+          "domaine": ".exemple.test",
+          "traceur": "OneTrust",
+          "categorie": "cmp",
+          "pages": [
+            "accueil"
+          ]
+        },
+        {
+          "type": "cookie",
+          "nom": "_ttp",
+          "domaine": ".exemple.test",
+          "traceur": "TikTok Pixel",
+          "categorie": "tiers",
+          "pages": [
+            "accueil"
+          ]
+        },
+        {
+          "type": "requete",
+          "hote": "analytics.tiktok.com",
+          "url": "https://analytics.tiktok.com/i18n/pixel/events.js",
+          "traceur": "TikTok Pixel",
+          "categorie": "tiers",
+          "pages": [
+            "accueil",
+            "collection",
+            "produit",
+            "panier"
+          ]
+        },
+        {
+          "type": "requete",
+          "hote": "static.klaviyo.com",
+          "url": "https://static.klaviyo.com/fiche.js",
+          "traceur": "Klaviyo",
+          "categorie": "tiers",
+          "pages": [
+            "produit"
+          ]
+        }
+      ],
+      "hotes_contactes": [
+        "analytics.tiktok.com",
+        "exemple.test",
+        "static.klaviyo.com"
+      ],
+      "cookies_shopify": [],
+      "cookies_autres": [],
+      "clics": 1,
+      "pages_non_vues": []
+    },
+    "apres_retrait": {
+      "statut": "fait",
+      "trouvailles": [
+        {
+          "type": "cookie",
+          "nom": "_ttp",
+          "domaine": ".exemple.test",
+          "traceur": "TikTok Pixel",
+          "categorie": "tiers",
+          "pages": [
+            "produit"
+          ]
+        }
+      ],
+      "hotes_contactes": [
+        "exemple.test"
+      ],
+      "cookies_shopify": [],
+      "cookies_autres": [],
+      "clics": 2,
+      "pages_non_vues": [],
+      "cookies_restants": [
+        {
+          "nom": "_ttp",
+          "domaine": ".exemple.test",
+          "traceur": "TikTok Pixel"
+        }
+      ]
+    }
+  },
+  "pixels": {
+    "statut": "sans_objet",
+    "raison": "prévu en V3.2",
+    "liste": []
+  },
+  "resume": {
+    "avant_consentement": {
+      "traceurs_reconnus": 0,
+      "tiers_a_identifier": 0
+    },
+    "apres_refus": {
+      "traceurs_reconnus": 0,
+      "tiers_a_identifier": 0
+    },
+    "apres_acceptation": {
+      "traceurs_reconnus": 2,
+      "tiers_a_identifier": 0
+    },
+    "apres_retrait": {
+      "traceurs_reconnus": 1,
+      "tiers_a_identifier": 0
+    },
+    "par_page": {
+      "accueil": {
+        "avant_consentement": {
+          "traceurs_reconnus": 0,
+          "tiers_a_identifier": 0
+        },
+        "apres_refus": {
+          "traceurs_reconnus": 0,
+          "tiers_a_identifier": 0
+        },
+        "apres_acceptation": {
+          "traceurs_reconnus": 1,
+          "tiers_a_identifier": 0
+        },
+        "apres_retrait": {
+          "traceurs_reconnus": 0,
+          "tiers_a_identifier": 0
+        }
+      },
+      "collection": {
+        "avant_consentement": {
+          "traceurs_reconnus": 0,
+          "tiers_a_identifier": 0
+        },
+        "apres_refus": {
+          "traceurs_reconnus": 0,
+          "tiers_a_identifier": 0
+        },
+        "apres_acceptation": {
+          "traceurs_reconnus": 1,
+          "tiers_a_identifier": 0
+        },
+        "apres_retrait": {
+          "traceurs_reconnus": 0,
+          "tiers_a_identifier": 0
+        }
+      },
+      "produit": {
+        "avant_consentement": {
+          "traceurs_reconnus": 0,
+          "tiers_a_identifier": 0
+        },
+        "apres_refus": {
+          "traceurs_reconnus": 0,
+          "tiers_a_identifier": 0
+        },
+        "apres_acceptation": {
+          "traceurs_reconnus": 2,
+          "tiers_a_identifier": 0
+        },
+        "apres_retrait": {
+          "traceurs_reconnus": 1,
+          "tiers_a_identifier": 0
+        }
+      },
+      "panier": {
+        "avant_consentement": {
+          "traceurs_reconnus": 0,
+          "tiers_a_identifier": 0
+        },
+        "apres_refus": {
+          "traceurs_reconnus": 0,
+          "tiers_a_identifier": 0
+        },
+        "apres_acceptation": {
+          "traceurs_reconnus": 1,
+          "tiers_a_identifier": 0
+        },
+        "apres_retrait": {
+          "traceurs_reconnus": 0,
+          "tiers_a_identifier": 0
+        }
+      }
+    }
+  },
+  "erreurs": [],
+  "code_sortie": 1
+}
