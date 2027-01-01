@@ -70,6 +70,11 @@ class Outil:
         """Un de ses cookies est posé après le refus."""
         return bool(self.visite and self.visite.revient)
 
+    @property
+    def retrait(self):
+        """Un de ses cookies est posé après le changement d'avis."""
+        return bool(self.visite and self.visite.retrait)
+
 
 @dataclass
 class Etat:
@@ -122,7 +127,7 @@ def _joindre_visite(outils, vue):
         o = outils.setdefault(l.cle, Outil(l.cle, traceur, site))
         o.visite = l
         o.annexe = categorie_de(o) in ("technique", "bandeau")
-        if not o.annexe and not l.ambigue and (l.pages or l.revient):
+        if not o.annexe and not l.ambigue and (l.pages or l.revient or l.retrait):
             o.situation = "avant"
     # Une balise Google commune à GTM et GA4 : l'un des deux au moins s'est déclenché, sans que l'on sache lequel.
     partagees = [o for o in outils.values() if o.visite and o.visite.ambigue]
@@ -130,12 +135,14 @@ def _joindre_visite(outils, vue):
         for o in partagees:
             o.situation = "confirmer"
     for o in outils.values():
-        if o.annexe or o.vu or o.revient:
+        if o.annexe or o.vu or o.revient or o.retrait:
             continue
         if o.situation == "avant":
             o.non_vu = True
         elif o.situation == "confirmer" and vue.scan["bandeau"]["detecte"] and attend_le_bandeau(o):
             o.situation = "attend"
+        if o.situation != "avant" and o.visite and o.visite.contacte_retrait:
+            o.situation = "confirmer"  # encore contacté après un changement d'avis, sans cookie : à regarder
 
 
 def attend_le_bandeau(o):
@@ -226,6 +233,11 @@ def concerne(e):
 def refus_ignore(etats_):
     """Un outil soumis à l'accord dépose encore un cookie après le refus. Dit par chaque outil : ce n'est pas une ligne."""
     return any(concerne(e) and e.outil.revient for e in etats_)
+
+
+def retrait_ignore(etats_):
+    """La même chose après un changement d'avis."""
+    return any(concerne(e) and e.outil.retrait for e in etats_)
 
 
 def _constat_bandeau(vue):

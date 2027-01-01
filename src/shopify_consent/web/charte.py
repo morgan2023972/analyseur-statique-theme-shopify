@@ -190,6 +190,7 @@ footer { margin-top: 64px; padding-top: 20px; border-top: 1px solid var(--filet)
   .trois-etats th:first-child { width: 28% }
   .trois-etats th:nth-child(2) { width: 26% }
   .trois-etats th:nth-child(3):not(:last-child) { width: 22% }
+  .quatre-etats th:first-child { width: 24% }
   .bons { grid-template-columns: 1fr 1fr }
   .blocs { grid-template-columns: 1fr 1fr }
   .blocs.trois { grid-template-columns: 1.3fr 1.2fr .8fr }
@@ -198,6 +199,10 @@ footer { margin-top: 64px; padding-top: 20px; border-top: 1px solid var(--filet)
   .parcours { grid-template-columns: repeat(3, 1fr) }
   .parcours .carte { border-top: 0; border-left: 1px solid var(--filet) }
   .parcours .carte:first-child { border-left: 0 }
+  .parcours:has(.carte:nth-child(5)) { grid-template-columns: repeat(6, 1fr) }
+  .parcours:has(.carte:nth-child(5)) .carte { grid-column: span 2 }
+  .parcours .carte:nth-child(n+4) { border-top: 1px solid var(--filet); grid-column: span 3 !important }
+  .parcours .carte:nth-child(4) { border-left: 0 }
 }
 @media (min-width: 480px) {
   .pages { grid-template-columns: 1fr 1fr }

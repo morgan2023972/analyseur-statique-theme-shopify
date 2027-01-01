@@ -25,6 +25,7 @@ REVIENT, DEPOSE = ("Redépose un cookie", 0), ("Dépose un cookie", 0)
 CONTACTE, NE_REVIENT_PAS, NON_TESTE = ("Encore contacté, sans cookie", 0), ("Ne revient pas", 1), ("Non testé", 2)
 ETATS_THEME = {"avant": SANS_ATTENTE, "attend": ATTEND, "clic": CLIC, "confirmer": A_VERIFIER, None: ABSENT}
 
+COOKIE_REDEPOSE = "outil redépose un cookie", "outils redéposent un cookie"
 COCHE = ('<svg class="ic" viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8.5l3.2 3.2L13 5" fill="none" '
          'stroke="currentColor" stroke-width="2"/></svg>')
 TIRET = '<i class="tiret"></i>'
@@ -103,6 +104,10 @@ def groupe_contacte(groupe):
     return not groupe_revient(groupe) and any(e.outil.visite and e.outil.visite.contacte for e in groupe)
 
 
+def groupe_retrait(groupe):
+    return any(e.outil.retrait for e in groupe)
+
+
 class Rapport:
     """Ce que la page affiche, calculé une fois : cas, outils par section et comptes."""
 
@@ -127,6 +132,13 @@ class Rapport:
         self.vus = [e for e in soumis if e.outil.vu]
         self.actifs = _groupes(self.vus)
         self.seulement_apres = _groupes([e for e in soumis if e.outil.revient and not e.outil.vu])
+        self.retraits = _groupes([e for e in soumis if e.outil.retrait])
+        self.contactes_retrait = _groupes([e for e in soumis if e.outil.visite and e.outil.visite.contacte_retrait
+                                           and not e.outil.retrait])
+        # Vus après l'accord : des lignes à part, jamais un point à traiter. Un outil écarté ou exempté n'y est pas cité.
+        ecartes = {e.outil.cle for e in self.tous if e.verdict in ("exempte", "faux_positif")}
+        self.acceptes = [outils.etat(outils.Outil(l.cle, *l.cle.partition("|")[::2], visite=l), ann) for l in vue.acceptes
+                         if l.cle not in ecartes]
         self.en_france = self.scan["region_mesuree"].startswith("FR")
 
     @property
@@ -185,7 +197,9 @@ def _resume_visite(r):
     if r.seulement_apres:
         phrases.append(_accord(len(r.seulement_apres), "outil apparaît", "outils apparaissent")
                        + " seulement après un refus.")
-    non_vus = [e for e in r.a_corriger if not e.outil.vu and not e.outil.revient]
+    if r.retraits:
+        phrases.append(f"Après un changement d'avis, {_accord(len(r.retraits), *COOKIE_REDEPOSE)}.")
+    non_vus = [e for e in r.a_corriger if not e.outil.vu and not e.outil.revient and not e.outil.retrait]
     manuels = sum(e.outil.manuelle is not None for e in non_vus)
     for combien, un, plusieurs in ((manuels, "constaté manuellement", "constatés manuellement"),
                                    (len(non_vus) - manuels, *["à corriger dans votre thème"] * 2)):
@@ -241,18 +255,22 @@ def _carte_refus(r):
         return "Non testé", _metas("La visite n'a pas pu refuser les cookies.")
     # Un groupe d'outils par état, chacun sous sa phrase : on lit d'un coup d'œil lequel reste actif.
     etats = [
-        ([g for g in r.actifs if groupe_revient(g)], "outil redépose un cookie", "outils redéposent un cookie"),
+        ([g for g in r.actifs if groupe_revient(g)], *COOKIE_REDEPOSE),
         (r.seulement_apres, "outil dépose un cookie seulement après le refus",
          "outils déposent un cookie seulement après le refus"),
         ([g for g in r.actifs if groupe_contacte(g)], "outil est encore contacté, sans cookie",
          "outils sont encore contactés, sans cookie")]
-    blocs = [(_accord(len(groupes), un, plusieurs), _puces(groupes)) for groupes, un, plusieurs in etats if groupes]
     calmes = [g for g in r.actifs if not groupe_revient(g) and not groupe_contacte(g)]
-    services = _services_apres(r)
+    return _bilan(etats, calmes, any(e.outil.revient for e in r.a_identifier), _services_apres(r))
+
+
+def _bilan(etats, calmes, service_revient, services):
+    """Ce qui reste actif après un refus ou un changement d'avis, puis ce qui s'arrête."""
+    blocs = [(_accord(len(groupes), un, plusieurs), _puces(groupes)) for groupes, un, plusieurs in etats if groupes]
     if blocs and calmes:
         blocs.append((_accord(len(calmes), "outil ne revient pas", "outils ne reviennent pas"), _puces(calmes, lambda g: True)))
     elif not blocs:
-        identifie = " identifié" if any(e.outil.revient for e in r.a_identifier) else ""
+        identifie = " identifié" if service_revient else ""
         blocs = [(f"Aucun outil{identifie} ne revient", _puces(calmes, lambda g: True))]
     (gros, corps), *suite = blocs
     return gros, corps + "".join(_p("gros suite", t) + c for t, c in suite) + _metas(*services)
@@ -271,6 +289,54 @@ def _services_apres(r):
             if n]
 
 
+def _non_teste(r, phase):
+    """La carte d'un scénario impossible, ou None s'il a eu lieu."""
+    phase = r.scan["phases"][phase]
+    if phase["statut"] == "fait":
+        return None
+    return "Non testé", _metas(catalogue.raison_scenario(phase.get("raison") or ""))
+
+
+def _pages_non_vues(r, phase):
+    noms = [visite.LIBELLES_PAGES[p["role"]].lower() for p in r.scan["phases"][phase]["pages_non_vues"]]
+    return f"{'Page non vue' if len(noms) == 1 else 'Pages non vues'} à cette étape : {', '.join(noms)}." if noms else ""
+
+
+def _carte_accord(r):
+    if (carte := _non_teste(r, visite.ACCEPTATION)):
+        return carte
+    connus = [e for e in r.acceptes if e.categorie != "inconnu"]
+    vus = {nom_court(g) for g in r.actifs}
+    retenus = [g for g in _groupes(connus) if nom_court(g) not in vus]
+    deja = {e.outil.cle for e in r.a_identifier if e.outil.vu}
+    services = sum(e.categorie == "inconnu" and e.outil.cle not in deja for e in r.acceptes)
+    normal = "C'est normal : le visiteur a donné son accord."
+    if retenus:
+        gros = _accord(len(retenus), "outil attendait son accord", "outils attendaient son accord")
+    else:
+        gros = "Aucun outil de plus" if r.actifs else "Aucun outil actif"
+    plus = "et " + _accord(services, "service extérieur", "services extérieurs") + " de plus" if services else ""
+    return gros, _puces(retenus, lambda g: True) + _metas(plus, normal if retenus or services else "",
+                                                          _pages_non_vues(r, visite.ACCEPTATION))
+
+
+def _carte_changement(r):
+    if (carte := _non_teste(r, visite.RETRAIT)):
+        return carte
+    etats = [(r.retraits, *COOKIE_REDEPOSE),
+             (r.contactes_retrait, "outil est encore contacté, sans cookie", "outils sont encore contactés, sans cookie")]
+    restent = {nom_court(g) for groupes, *_ in etats for g in groupes}
+    calmes = [g for g in _groupes([e for e in r.acceptes if e.categorie != "inconnu"]) if nom_court(g) not in restent]
+    redeposent = {e.outil.cle for e in r.a_identifier if e.outil.retrait}
+    contactes = {e.outil.cle for e in r.a_identifier + r.acceptes
+                 if e.categorie == "inconnu" and e.outil.visite and e.outil.visite.contacte_retrait} - redeposent
+    services = [_accord(len(cles), "service à identifier " + un, "services à identifier " + plusieurs) + "."
+                for cles, un, plusieurs in ((redeposent, "redépose un cookie", "redéposent un cookie"),
+                                            (contactes, "est encore contacté, sans cookie", "sont encore contactés, sans cookie"))
+                if cles]
+    return _bilan(etats, calmes, bool(redeposent), services + [_pages_non_vues(r, visite.RETRAIT)])
+
+
 def _parcours_visite(r):
     n, pages = len(r.actifs), r.nombre_de_pages()
     identifier = sum(e.outil.vu for e in r.a_identifier)
@@ -279,7 +345,9 @@ def _parcours_visite(r):
         _carte(f"1 · Un visiteur parcourt {pages}", _accord(n, "outil actif", "outils actifs") if n else "Aucun outil actif",
                _puces(r.actifs) + _metas(_exterieurs(identifier))),
         _carte("2 · Votre bandeau s'affiche", *_carte_bandeau(r)),
-        _carte(f"3 · Il refuse et revoit {revoit}", *_carte_refus(r))])
+        _carte(f"3 · Il refuse et revoit {revoit}", *_carte_refus(r))] + ([
+            _carte("4 · Il accepte", *_carte_accord(r)),
+            _carte("5 · Il change d'avis", *_carte_changement(r))] if visite.scenarios_testes(r.scan) else []))
 
 
 def _parcours_theme(r):
@@ -360,12 +428,22 @@ def _etat_apres(o, r):
         return NON_TESTE
     if o.revient:
         return REVIENT if o.vu else DEPOSE
-    if not o.visite:
+    if not o.vu:
         return PAS_OBSERVE
     return CONTACTE if o.visite.contacte else NE_REVIENT_PAS
 
 
-def _ligne_outil(e, r, avec_refus):
+def _etat_retrait(o, r):
+    if o.manuelle or r.scan["phases"][visite.RETRAIT]["statut"] != "fait":
+        return NON_TESTE
+    if o.retrait:
+        return REVIENT
+    if not o.visite:
+        return PAS_OBSERVE
+    return CONTACTE if o.visite.contacte_retrait else NE_REVIENT_PAS
+
+
+def _ligne_outil(e, r, avec_refus, avec_retrait):
     o = e.outil
     a_la_main = "constaté manuellement" if o.manuelle else ""
     description = f"<small>{typo(e.description)}</small>" if e.description else ""
@@ -378,15 +456,20 @@ def _ligne_outil(e, r, avec_refus):
         cellules.append(_cellule("Avant l'accord", _etat_avant(o), a_la_main or (r.ou(o.visite.pages) if o.vu else "")))
         if avec_refus:
             cellules.append(_cellule("Après un refus", _etat_apres(o, r)))
+        if avec_retrait:
+            cellules.append(_cellule("S'il change d'avis", _etat_retrait(o, r)))
     return f'<tr><th scope="row">{_nom(e.nom)}{description}</th>{"".join(cellules)}</tr>'
 
 
 def _tableau(etats, r):
     avec_refus = r.scan is not None and any(e.outil.vu or e.outil.revient for e in etats)
+    # Une colonne de plus seulement si elle a quelque chose à montrer : un outil que le changement d'avis n'arrête pas.
+    avec_retrait = r.scan is not None and any(
+        e.outil.retrait or (e.outil.visite and e.outil.visite.contacte_retrait) for e in etats)
     titres = ["Outil"] + (["Dans le thème"] if r.theme else []) + (["Avant l'accord"] if r.scan is not None else []) + (
-        ["Après un refus"] if avec_refus else [])
+        ["Après un refus"] if avec_refus else []) + (["S'il change d'avis"] if avec_retrait else [])
     tetes = "".join(f'<th scope="col">{html.escape(t)}</th>' for t in titres)
-    lignes = "\n".join(_ligne_outil(e, r, avec_refus) for e in etats)
+    lignes = "\n".join(_ligne_outil(e, r, avec_refus, avec_retrait) for e in etats)
     notes = []
     if r.scan is not None and any(e.outil.non_vu for e in etats):
         ou = "les " + r.nombre_de_pages() + " visitées" if len(r.pages) > 1 else "la page visitée"
@@ -394,7 +477,7 @@ def _tableau(etats, r):
     if any(e.outil.visite and e.outil.visite.ambigue and e.outil.vu for e in etats):
         notes.append("Google Tag Manager et Google Analytics 4 partagent la même balise Google : la visite ne dit pas "
                      "lequel des deux elle a vu.")
-    classe = "trois-etats" if r.theme and r.scan is not None else "etats"
+    classe = "quatre-etats" if len(titres) > 4 else "trois-etats" if r.theme and r.scan is not None else "etats"
     return f'<table class="{classe}">\n<thead><tr>{tetes}</tr></thead>\n<tbody>\n{lignes}\n</tbody>\n</table>' + _metas(*notes)
 
 
@@ -466,6 +549,9 @@ def _bandeau_en_ordre(r):
             mais = (" Mais un service à identifier reste actif" if services == 1
                     else " Mais des services à identifier restent actifs")
         mais += " après un refus." if mais else ""
+    if not mais and r.retraits:
+        mais = (" Mais un outil redépose" if len(r.retraits) == 1 else " Mais des outils redéposent") + (
+            " un cookie quand le visiteur change d'avis.")
     return [f"<li>{COCHE}<div>{_nom('Votre bandeau cookies')}<span>"
             + typo(f"Il s'affiche {lieu}et propose « Refuser » dès le premier écran.{mais}") + "</span></div></li>"]
 

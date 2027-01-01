@@ -269,7 +269,45 @@ def _etat_apres(l, scan):
     return "Encore contacté, sans cookie" if l.contacte else "Ne revient pas"
 
 
-def _detail_visite(en, refus_ignore=False):
+def _etat_retrait(l, scan):
+    if l.retrait:
+        return f"Revient : cookie {', '.join(l.retrait)} ({visite.libelle_pages(l.pages_retrait, scan)})"
+    return "Encore contacté, sans cookie" if l.contacte_retrait else "Ne revient pas"
+
+
+def _scenarios(vue):
+    """« Il accepte » et « il change d'avis » (V3.1g du scanner) : rien pour une visite plus ancienne."""
+    scan = vue.scan
+    if not visite.scenarios_testes(scan):
+        return []
+
+    def faite(phase):
+        if phase["statut"] != "fait":
+            return [f'<p>Non testé : {e(phase.get("raison") or "raison inconnue")}</p>']
+        return [f'<p>Clics pour faire ce choix : {phase["clics"]}</p>'] + [
+            f'<p>Page non vue : {e(visite.LIBELLES_PAGES[p["role"]])} ({e(p["raison"])})</p>' for p in phase["pages_non_vues"]]
+
+    accord, retrait = scan["phases"][visite.ACCEPTATION], scan["phases"][visite.RETRAIT]
+    parties = ["<h3>Traceurs après l'accord (pour information)</h3>", *faite(accord)]
+    if vue.acceptes:
+        parties.append(_tableau("accord", ("Outil", "Pages", "Vu par"), [
+            (_nom_ligne(l), visite.libelle_pages(l.pages, scan), ", ".join(l.preuves)) for l in vue.acceptes]))
+    elif accord["statut"] == "fait":
+        parties.append("<p>Aucun traceur.</p>")
+    parties += ["<h3>Traceurs après un changement d'avis</h3>", *faite(retrait)]
+    lignes = {l.cle: l for l in vue.acceptes + vue.traceurs + vue.inconnus if l.retrait or l.contacte_retrait}
+    if lignes:
+        parties.append(_tableau("retrait", ("Outil", "Après le changement d'avis"), [
+            (_nom_ligne(l), _etat_retrait(l, scan)) for l in lignes.values()]))
+    elif retrait["statut"] == "fait":
+        parties.append("<p>Aucun traceur ne reste après le changement d'avis.</p>")
+    if retrait.get("cookies_restants"):
+        noms = ", ".join(f'{c["nom"]} ({c["traceur"]})' for c in retrait["cookies_restants"])
+        parties.append(f"<p>Cookies encore présents juste après le retrait, avant leur effacement par la visite : {e(noms)}</p>")
+    return parties
+
+
+def _detail_visite(en, refus_ignore=False, retrait_ignore=False):
     """Détail d'un scan.json : tout y est échappé, une forme inattendue donne « visite illisible » et la clé."""
     vue, illisible = visite.du_rapport(en)
     if vue is None:
@@ -294,7 +332,8 @@ def _detail_visite(en, refus_ignore=False):
         parties.append("<p>Aucun bandeau affiché</p>")
     parties.append(f'<p>Bandeau demandé par Shopify : {_oui_non(bandeau["demande_par_shopify"])}</p>')
     constats = visite.constats(scan) + (["Refus du visiteur non respecté : un outil dépose encore des cookies."]
-                                        if refus_ignore else [])
+                                        if refus_ignore else []) + (
+        ["Changement d'avis non respecté : un outil dépose encore des cookies."] if retrait_ignore else [])
     if constats:
         parties.append('<h3>Constats</h3>\n<ul class="constats">\n' + "\n".join(f"<li>{e(c)}</li>" for c in constats)
                        + "\n</ul>")
@@ -323,6 +362,7 @@ def _detail_visite(en, refus_ignore=False):
         parties.append(_tableau("apres", ("Outil", "Après le refus"), restes))
     else:
         parties.append("<p>Aucun traceur connu ne reste après le refus.</p>")
+    parties.extend(_scenarios(vue))
     if vue.inconnus:
         etat = (lambda l: _etat_apres(l, scan)) if apres["statut"] == "fait" else (lambda l: "Non testé")
         parties.append("<h3>Services tiers à identifier</h3>\n" + _tableau(
@@ -338,7 +378,7 @@ def _detail_visite(en, refus_ignore=False):
     return "\n".join(parties)
 
 
-def _visite(en, refus_ignore=False):
+def _visite(en, refus_ignore=False, retrait_ignore=False):
     """Bloc « Visite de la boutique » (source dynamique) puis une ligne par source de type non pris en charge."""
     parties = []
     d = en.dynamique
@@ -350,7 +390,7 @@ def _visite(en, refus_ignore=False):
             f'<p class="visite-version">Version de l\'outil : {e(d["version_outil"])}</p>\n'
             f'<p class="visite-code">Code de la source : {d["code_sortie"]}</p>\n'
             f'<p class="code-global">Code global du rapport : {en.code}</p>\n'
-            + _detail_visite(en, refus_ignore) + "\n</section>")
+            + _detail_visite(en, refus_ignore, retrait_ignore) + "\n</section>")
     parties.extend(f'<p class="source-inconnue">source non prise en charge : {e(t)}</p>' for t in en.inconnues)
     return parties
 
@@ -369,12 +409,13 @@ def rapport(en, jeton, ann=None, raison_ann=None, exports=(), etat_fiches=None, 
                  f'<p class="illisible">illisible : {e(en.raison)}</p>')
         return squelette("Rapport illisible", corps, jeton)
     r, a = en.rapport, en.analyse
-    refus_ignore = vue is not None and outils.refus_ignore(outils.etats(a, ann, vue))
+    etats = outils.etats(a, ann, vue) if vue is not None else []
+    ignores = outils.refus_ignore(etats), outils.retrait_ignore(etats)
     if a is None:  # rapport sans source statique : en-tête, visite, et ses annotations si elle est lisible
         parties = ["<h1>Rapport</h1>",
                    f"<dl>\n<dt>Client</dt><dd>{e(r['client'])}</dd>\n<dt>Boutique</dt><dd>{e(r['boutique'])}</dd>\n"
                    f"<dt>Date</dt><dd>{e(_date(r))}</dd>\n<dt>Code de sortie</dt><dd>{en.code}</dd>\n</dl>"]
-        parties.extend(_visite(en, refus_ignore))
+        parties.extend(_visite(en, *ignores))
         if ann is not None:
             parties.append(_annotations(en, a, jeton, ann, raison_ann, exports, etat_fiches, aujourdhui, vue,
                                         echec[0]))
@@ -403,7 +444,7 @@ def rapport(en, jeton, ann=None, raison_ann=None, exports=(), etat_fiches=None, 
     parties.append(_liste("non-analyses", "Non analysés",
                           [f"{u['fichier']} : {u['raison']}" for u in a["non_analyses"]]))
     parties.append(f'<p class="resume">{e(cli.ligne_resume(a))}</p>')
-    parties.extend(_visite(en, refus_ignore))
+    parties.extend(_visite(en, *ignores))
     if en.dynamique is None:
         parties.extend(_visite_impossible(echec))
     parties.append(f'<p class="lien-visite"><a href="{e(_base(en, jeton, "visite"))}">Gérer la visite (lancer ou importer)'
@@ -492,6 +533,8 @@ def _meta(et, vue):
                        + (" (balise Google commune à GTM et GA4)" if o.visite.ambigue else ""))
         if vue.scan["phases"]["apres_refus"]["statut"] == "fait" and not o.annexe:
             parties.append(f"après le refus : {_etat_apres(o.visite, vue.scan)}")
+        if o.visite.retrait or o.visite.contacte_retrait:
+            parties.append(f"après un changement d'avis : {_etat_retrait(o.visite, vue.scan)}")
     return " · ".join(parties + [o.traceur])
 
 
