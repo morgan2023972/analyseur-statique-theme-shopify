@@ -13,8 +13,12 @@ from urllib.parse import urlsplit
 from ..model import BIBLIOTHEQUE, CMP_COOKIEBOT, CMP_ONETRUST, GOOGLE_ADS, GOOGLE_NON_IDENTIFIE, INCONNU
 from . import catalogue, outils
 
-ROLES = ("accueil", "collection", "produit", "panier")
-LIBELLES_PAGES = {"accueil": "Accueil", "collection": "Collection", "produit": "Fiche produit", "panier": "Panier"}
+ROLES = ("accueil", "collection", "produit", "panier")  # les pages
+AJOUT = "ajout"  # V3.1f du scanner : un clic sur la fiche produit, une étape de la visite et non une page
+ETAPES = ("accueil", "collection", "produit", AJOUT, "panier")  # ordre de la visite
+LIBELLES_PAGES = {"accueil": "Accueil", "collection": "Collection", "produit": "Fiche produit", AJOUT: "Ajout au panier",
+                  "panier": "Panier"}
+PHASES = ("avant_consentement", "apres_refus")
 BALISE_GOOGLE = "Google Tag Manager"  # le scanner nomme par l'hôte : cette balise sert aussi bien à GTM qu'à GA4
 BANDEAUX = {"onetrust": "OneTrust", "pandectes": "Pandectes", "cookiebot": "Cookiebot",
             "shopify_natif": "bandeau de Shopify", "inconnu": "type non reconnu"}
@@ -104,7 +108,7 @@ def _textes(d, cle):
 
 def _roles(d):
     _textes(d, "pages")
-    _exiger(all(r in ROLES for r in d["pages"]), "pages")
+    _exiger(all(r in ETAPES for r in d["pages"]), "pages")
 
 
 def _cookies(phase, cle):
@@ -140,10 +144,13 @@ def lire(scan):
     _textes(scan, "erreurs")
     _exiger(bool(scan["erreurs"]) or scan["code_sortie"] != 2, "erreurs")
     for p in _objets(scan, "pages_visitees"):
-        _parmi(p, "role", ROLES)
+        _parmi(p, "role", ETAPES)
         _parmi(p, "statut", ("fait", "sans_objet", "echec"))
         _texte(p, "adresse", absent=True)
         _texte(p, "raison", absent=True)
+        if "rempli" in p:
+            _exiger(isinstance(p["rempli"], dict) and all(
+                phase in p["rempli"] and p["rempli"][phase] in (True, False, None) for phase in PHASES), "rempli")
     roles = [p["role"] for p in scan["pages_visitees"]]
     _exiger(len(roles) == len(set(roles)) and (roles or scan["code_sortie"] == 2), "pages_visitees")
     bandeau = scan.get("bandeau")
@@ -383,8 +390,8 @@ def construire(scan, analyse=None):
     for groupe in groupes.values():
         for l in groupe.values():
             l.contacte = bool(contactes & set(l.hotes))
-            l.pages.sort(key=ROLES.index)
-            l.pages_apres.sort(key=ROLES.index)
+            l.pages.sort(key=ETAPES.index)
+            l.pages_apres.sort(key=ETAPES.index)
 
     def tri(groupe):
         return sorted(groupe.values(), key=lambda l: (l.nom.casefold(), l.cle))
@@ -393,13 +400,29 @@ def construire(scan, analyse=None):
                [(n, d, *v) for (n, d), v in sorted(cookies.items())], scan)
 
 
+def pages_de(scan):
+    """Les pages de la visite, sans l'étape d'ajout au panier."""
+    return [p for p in scan["pages_visitees"] if p["role"] != AJOUT]
+
+
+def ajout_de(scan):
+    """L'étape d'ajout au panier, ou None pour une visite qui ne l'a pas tentée."""
+    return next((p for p in scan["pages_visitees"] if p["role"] == AJOUT), None)
+
+
+def panier_rempli(scan, phase):
+    """True si un article était dans le panier pendant cette phase, False sinon, None si rien ne le dit."""
+    return next((p["rempli"][phase] for p in scan["pages_visitees"] if "rempli" in p), None)
+
+
 def libelle_pages(roles, scan):
-    """« Les 4 pages », ou la liste des pages dans l'ordre de la visite."""
+    """« Les 4 pages », ou la liste des étapes dans l'ordre de la visite."""
     if not roles:
         return "—"
-    if len(roles) > 1 and set(roles) >= {p["role"] for p in scan["pages_visitees"]}:
-        return f"Les {len(roles)} pages"
-    return ", ".join(LIBELLES_PAGES[r] for r in ROLES if r in roles)
+    pages = {p["role"] for p in pages_de(scan)}
+    if len(roles) > 1 and set(roles) >= pages:
+        return f"Les {len(pages)} pages" + (f", {LIBELLES_PAGES[AJOUT]}" if AJOUT in roles else "")
+    return ", ".join(LIBELLES_PAGES[r] for r in ETAPES if r in roles)
 
 
 def constats(scan):

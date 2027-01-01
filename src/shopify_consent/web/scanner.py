@@ -17,7 +17,7 @@ from . import stockage, visite
 
 COMMANDE = "scanner-boutique"
 PAYS = "FR"
-DUREE_MAX = 20 * 60  # secondes ; une visite dure environ 3 min 30
+DUREE_MAX = 20 * 60  # secondes ; une visite dure environ 4 min
 ABSENT = "scanner-boutique introuvable : installez-le (voir README)"
 VARIABLE_BOUTIQUE, VARIABLE_MOT_DE_PASSE = "SCANNER_BOUTIQUE_DEV", "SCANNER_MOT_DE_PASSE"
 
