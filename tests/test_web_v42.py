@@ -5,11 +5,11 @@ import re
 import pytest
 
 from test_web_rapport_client import ROLES, cookie, requete, visite
-from test_web_v27 import get, s, txt  # noqa: F401
+from test_web_v27 import get, txt
 from test_web_v28 import base, ligne, page_client, page_technique, rapport_main, verifier_sans_jargon
 from test_web_v40 import scan
 from test_web_v41 import PD1, cartes, limites, prospect
-from test_web_video import donnees, faux  # noqa: F401
+from test_web_video import donnees, faux, s  # noqa: F401
 
 AVEC_AJOUT = ("Le diagnostic visite la page d'accueil, une collection, une fiche produit et le panier, après y avoir ajouté "
               "un article, sans passer commande. Les traceurs qui ne se déclenchent qu'au paiement, dans le compte client ou "
@@ -42,7 +42,7 @@ def test_AD2_page_par_page_ajout_entre_la_fiche_et_le_panier_rempli(s):
     assert [nom for nom, _, _ in vues] == ["Accueil", "Collection", "Fiche produit", "Ajout au panier", "Panier rempli"]
     assert vues[3][1] == "2 outils" and "Pixel TikTok" in vues[3][2] and "Pixel Meta" in vues[3][2]
     assert "Klaviyo" in vues[4][2] and "Panier vide" not in txt(page)
-    verifier_sans_jargon(page)
+    verifier_sans_jargon(page, s.jeton)
 
 
 def test_AD2_l_ajout_n_est_pas_une_page(s):
